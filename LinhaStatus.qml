@@ -1,9 +1,15 @@
 import QtQuick
 import qs.Commons
 
-// Uma linha do painel: glifo colorido, título (e subtítulo) e o estado à direita.
-Item {
+// Uma linha do painel: glifo colorido, bandeira opcional, título (e
+// subtítulo) e o estado à direita. Com bandeira, a linha é clicável.
+Rectangle {
   id: linha
+
+  property url bandeira: ""
+  property bool selecionada: false
+  readonly property bool clicavel: String(bandeira) !== ""
+  signal clicado()
 
   property string titulo: ""
   property string subtitulo: ""
@@ -15,6 +21,11 @@ Item {
   property string fontFamily: Style.font.family
 
   width: parent ? parent.width : 0
+  color: selecionada ? Qt.rgba(foreground.r, foreground.g, foreground.b, 0.14)
+       : (clicavel && toque.hovered ? Qt.rgba(foreground.r, foreground.g, foreground.b, 0.07) : "transparent")
+
+  HoverHandler { id: toque; enabled: linha.clicavel; cursorShape: Qt.PointingHandCursor }
+  TapHandler { enabled: linha.clicavel; onTapped: linha.clicado() }
   implicitHeight: Math.max(textos.implicitHeight, estadoTexto.implicitHeight) + Style.space(6)
 
   Text {
@@ -29,9 +40,20 @@ Item {
     font.pixelSize: Style.font.title
   }
 
+  Bandeira {
+    id: flag
+    visible: linha.clicavel
+    anchors.left: icone.right
+    anchors.verticalCenter: parent.verticalCenter
+    source: linha.bandeira
+    altura: Style.space(16)
+    foreground: linha.foreground
+  }
+
   Column {
     id: textos
-    anchors.left: icone.right
+    anchors.left: flag.visible ? flag.right : icone.right
+    anchors.leftMargin: flag.visible ? Style.space(8) : 0
     anchors.right: estadoTexto.left
     anchors.rightMargin: Style.space(8)
     anchors.verticalCenter: parent.verticalCenter

@@ -16,10 +16,25 @@ Panel {
   readonly property var barIdentity: hostWidget || root
 
   readonly property string portalUrl: "https://www.nfe.fazenda.gov.br/portal/disponibilidade.aspx"
-  readonly property string helperPath: decodeURIComponent(String(Qt.resolvedUrl("sefaz.py")).replace(/^file:\/\//, ""))
+  function caminhoLocal(relativo) {
+    return decodeURIComponent(String(Qt.resolvedUrl(relativo)).replace(/^file:\/\//, ""))
+  }
+  readonly property string helperPath: caminhoLocal("sefaz.py")
 
   // ---- Configuração (shell.json, via Setup › Bar ou omarchy bar set).
   readonly property var ufsValidas: ["AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO", "MA", "MG", "MS", "MT", "PA", "PB", "PE", "PI", "PR", "RJ", "RN", "RO", "RR", "RS", "SC", "SE", "SP", "TO"]
+  readonly property var nomes: ({
+    AC: "Acre", AL: "Alagoas", AM: "Amazonas", AP: "Amapá", BA: "Bahia", CE: "Ceará",
+    DF: "Distrito Federal", ES: "Espírito Santo", GO: "Goiás", MA: "Maranhão",
+    MG: "Minas Gerais", MS: "Mato Grosso do Sul", MT: "Mato Grosso", PA: "Pará",
+    PB: "Paraíba", PE: "Pernambuco", PI: "Piauí", PR: "Paraná", RJ: "Rio de Janeiro",
+    RN: "Rio Grande do Norte", RO: "Rondônia", RR: "Roraima", RS: "Rio Grande do Sul",
+    SC: "Santa Catarina", SE: "Sergipe", SP: "São Paulo", TO: "Tocantins"
+  })
+  // Sem a sigla na grade, a ordem que faz sentido é a do nome.
+  readonly property var ufsPorNome: ufsValidas.slice().sort(function(a, b) { return nomes[a].localeCompare(nomes[b], "pt-BR") })
+  function bandeira(uf) { return Qt.resolvedUrl("bandeiras/" + String(uf).toLowerCase() + ".png") }
+
   readonly property string ufPrincipal: {
     var uf = String(setting("estadoPrincipal", "SP")).trim().toUpperCase()
     return ufsValidas.indexOf(uf) >= 0 ? uf : "SP"
@@ -47,8 +62,16 @@ Panel {
   property var ultimoStatus: ({})   // UF -> rótulo, para notificar mudanças
   property double agora: Date.now()
 
+  // UF escolhida na grade do painel; vazio = a principal. Volta para a
+  // principal sempre que o painel fecha.
+  property string ufVista: ""
+  readonly property string ufAtual: ufVista !== "" ? ufVista : ufPrincipal
+  readonly property bool vendoOutra: ufAtual !== ufPrincipal
+
   readonly property var principal: dados && dados.ufs ? dados.ufs[ufPrincipal] : null
   readonly property string statusPrincipal: principal ? principal.status : (dados ? "cinza" : "carregando")
+  readonly property var atual: dados && dados.ufs ? dados.ufs[ufAtual] : null
+  readonly property string statusAtual: atual ? atual.status : (dados ? "cinza" : "carregando")
 
   // ---- Cores: seguem o tema do Omarchy.
   readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
@@ -80,7 +103,7 @@ Panel {
   }
   readonly property string tooltip: {
     if (!principal) return erro !== "" ? "SEFAZ: " + erro : "SEFAZ: consultando…"
-    return "SEFAZ " + ufPrincipal + ": " + principal.rotulo + "\n" + principal.resumo
+    return "SEFAZ " + nomes[ufPrincipal] + ": " + principal.rotulo + "\n" + principal.resumo
   }
 
   // ---- Ciclo do painel.
@@ -91,6 +114,17 @@ Panel {
     if (root.bar && typeof root.bar.switchPanelFrom === "function")
       return root.bar.switchPanelFrom(root.barIdentity, direction)
     return false
+  }
+  onOpenedChanged: if (!opened) ufVista = ""
+
+  function verUf(uf) { ufVista = uf === ufPrincipal ? "" : uf }
+
+  // Grava a UF vista como principal no shell.json; o Omarchy devolve a
+  // configuração nova pelo `settings` e a barra troca de bandeira.
+  function tornarPrincipal() {
+    var uf = ufAtual
+    Util.execArgv(["omarchy", "bar", "set", moduleName, "estadoPrincipal", uf])
+    ufVista = ""
   }
 
   // ---- Consulta.
@@ -147,7 +181,8 @@ Panel {
   function notificarMudanca(info) {
     var urgencia = info.status === "vermelho" ? "critical" : "normal"
     Util.execArgv(["omarchy-notification-send", "-g", marca(info.status), "-u", urgencia,
-                   "SEFAZ " + info.uf + ": " + info.rotulo, info.resumo,
+                   "--image", caminhoLocal("bandeiras/" + info.uf.toLowerCase() + ".png"),
+                   "SEFAZ " + info.nome + ": " + info.rotulo, info.resumo,
                    "--action", "Abrir portal", "xdg-open", portalUrl])
   }
 
@@ -198,10 +233,8 @@ Panel {
     if (!info) return "—"
     if (info.rotulo === "Parcialmente fora") return "Parcial"
     if (info.rotulo === "Fora do ar") return "Fora"
-    if (info.rotulo === "Sem dados") return "Sem dados"
     return info.rotulo
   }
-
   function statusServico(estado) {
     return estado === "fora" ? "vermelho" : (estado === "instavel" ? "amarelo" : "verde")
   }
@@ -220,13 +253,13 @@ Panel {
     open: root.opened
     centerOnBar: false
     focusTarget: panel.loadedContent
-    contentWidth: panel.fittedContentWidth(Style.space(380))
+    contentWidth: panel.fittedContentWidth(Style.space(400))
     contentHeight: panel.fittedContentHeight(panel.loadedContentHeight)
 
     content: PanelKeyCatcher {
       implicitHeight: coluna.implicitHeight
       anchors.fill: parent
-      onCloseRequested: root.close()
+      onCloseRequested: root.vendoOutra ? root.verUf(root.ufPrincipal) : root.close()
       onReturnRequested: root.refresh()
       onTabRequested: function(direction) { root.switchPanel(direction) }
 
@@ -244,42 +277,53 @@ Panel {
           width: rolagem.width
           spacing: Style.space(10)
 
-          // Cabeçalho: UF principal + ações.
+          // Cabeçalho: bandeira e situação da UF vista + ações.
           Item {
             width: parent.width
-            height: Math.max(cabecalho.implicitHeight, acoes.implicitHeight)
+            height: Math.max(cabecalho.implicitHeight, bandeiraGrande.height, acoes.implicitHeight)
 
-            Text {
-              id: iconeGrande
+            Bandeira {
+              id: bandeiraGrande
               anchors.left: parent.left
               anchors.verticalCenter: parent.verticalCenter
-              text: root.marca(root.statusPrincipal)
-              color: root.corStatus(root.statusPrincipal, root.foreground)
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.display
+              source: root.bandeira(root.ufAtual)
+              altura: Style.space(28)
+              foreground: root.foreground
             }
             Column {
               id: cabecalho
-              anchors.left: iconeGrande.right
+              anchors.left: bandeiraGrande.right
               anchors.leftMargin: Style.space(12)
               anchors.right: acoes.left
               anchors.rightMargin: Style.space(8)
               anchors.verticalCenter: parent.verticalCenter
               spacing: Style.space(2)
-              Text {
+              Row {
                 width: parent.width
-                textFormat: Text.PlainText
-                text: "SEFAZ " + root.ufPrincipal + (root.principal ? " · " + root.principal.rotulo : "")
-                color: root.foreground
-                font.family: root.fontFamily
-                font.pixelSize: Style.font.title
-                font.bold: true
-                elide: Text.ElideRight
+                spacing: Style.space(6)
+                Text {
+                  id: glifoTitulo
+                  textFormat: Text.PlainText
+                  text: root.marca(root.statusAtual)
+                  color: root.corStatus(root.statusAtual, root.foreground)
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.title
+                }
+                Text {
+                  width: parent.width - glifoTitulo.width - parent.spacing
+                  textFormat: Text.PlainText
+                  text: root.nomes[root.ufAtual] + (root.atual ? " · " + root.atual.rotulo : "")
+                  color: root.foreground
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.title
+                  font.bold: true
+                  elide: Text.ElideRight
+                }
               }
               Text {
                 width: parent.width
                 textFormat: Text.PlainText
-                text: root.principal ? root.principal.resumo : (root.erro !== "" ? root.erro : "Consultando o portal…")
+                text: root.atual ? root.atual.resumo : (root.erro !== "" ? root.erro : "Consultando o portal…")
                 color: root.dim
                 font.family: root.fontFamily
                 font.pixelSize: Style.font.body
@@ -306,6 +350,22 @@ Panel {
               anchors.right: parent.right
               anchors.verticalCenter: parent.verticalCenter
               spacing: Style.space(4)
+              PanelActionButton {
+                visible: root.vendoOutra
+                iconText: "󰓎"  // nf-md-star
+                tooltipText: "Tornar estado principal"
+                foreground: root.foreground
+                fontFamily: root.fontFamily
+                onClicked: root.tornarPrincipal()
+              }
+              PanelActionButton {
+                visible: root.vendoOutra
+                iconText: "󰁍"  // nf-md-arrow_left
+                tooltipText: "Voltar ao estado principal"
+                foreground: root.foreground
+                fontFamily: root.fontFamily
+                onClicked: root.verUf(root.ufPrincipal)
+              }
               PanelActionButton {
                 iconText: "󰑐"  // nf-md-refresh
                 tooltipText: "Atualizar"
@@ -336,36 +396,37 @@ Panel {
             wrapMode: Text.Wrap
           }
 
-          PanelSeparator { width: parent.width; foreground: root.foreground; visible: root.principal !== null }
+          PanelSeparator { width: parent.width; foreground: root.foreground; visible: root.atual !== null }
           PanelSectionHeader {
-            visible: root.principal !== null
-            text: root.principal ? "SERVIÇOS · AUTORIZADOR " + root.principal.autorizador : ""
+            visible: root.atual !== null
+            text: root.atual ? "SERVIÇOS · AUTORIZADOR " + root.atual.autorizador : ""
             foreground: root.foreground
             fontFamily: root.fontFamily
           }
           Column {
             width: parent.width
-            visible: root.principal !== null
+            visible: root.atual !== null
             Repeater {
-              model: root.principal ? root.principal.servicos : []
+              model: root.atual ? root.atual.servicos : []
               delegate: LinhaStatus {
                 required property var modelData
-                titulo: modelData.nome
                 readonly property string status: root.statusServico(modelData.estado)
+                titulo: modelData.nome
+                estado: root.textoServico(modelData.estado)
                 glifo: root.marca(status)
                 cor: root.corStatus(status, root.foreground)
                 foreground: root.foreground
                 dim: root.dim
                 fontFamily: root.fontFamily
-                estado: root.textoServico(modelData.estado)
               }
             }
           }
 
+          // UFs acompanhadas (além da principal), com o resumo de cada uma.
           PanelSeparator { width: parent.width; foreground: root.foreground; visible: root.dados !== null && root.acompanhados.length > 1 }
           PanelSectionHeader {
             visible: root.dados !== null && root.acompanhados.length > 1
-            text: "UFS ACOMPANHADAS"
+            text: "ACOMPANHADOS"
             foreground: root.foreground
             fontFamily: root.fontFamily
           }
@@ -377,20 +438,23 @@ Panel {
               delegate: LinhaStatus {
                 required property var modelData
                 readonly property var info: root.dados && root.dados.ufs ? root.dados.ufs[modelData] : null
-                titulo: info ? info.uf + " · " + info.nome : modelData
-                subtitulo: info ? info.resumo : ""
                 readonly property string status: info ? info.status : "cinza"
+                titulo: root.nomes[modelData]
+                subtitulo: info ? info.resumo : ""
+                estado: info ? info.rotulo : "—"
+                bandeira: root.bandeira(modelData)
+                selecionada: modelData === root.ufAtual
                 glifo: root.marca(status)
                 cor: root.corStatus(status, root.foreground)
                 foreground: root.foreground
                 dim: root.dim
                 fontFamily: root.fontFamily
-                estado: info ? info.rotulo : "—"
+                onClicado: root.verUf(modelData)
               }
             }
           }
 
-          // Todos os estados, em grade.
+          // Todos os estados: clique em um para ver os serviços dele.
           PanelSeparator { width: parent.width; foreground: root.foreground; visible: root.mostrarTodos && root.dados !== null }
           PanelSectionHeader {
             visible: root.mostrarTodos && root.dados !== null
@@ -402,72 +466,79 @@ Panel {
             id: grade
             visible: root.mostrarTodos && root.dados !== null
             width: parent.width
-            columns: 3
-            rowSpacing: Style.space(4)
+            columns: 4
+            rowSpacing: Style.space(2)
             Repeater {
-              model: root.dados && root.dados.ufs ? root.ufsValidas : []
-              delegate: Item {
+              model: root.dados && root.dados.ufs ? root.ufsPorNome : []
+              delegate: Rectangle {
+                id: celula
                 required property var modelData
                 readonly property var info: root.dados.ufs[modelData] || null
                 readonly property string status: info ? info.status : "cinza"
                 readonly property color cor: root.corStatus(status, root.foreground)
+                readonly property bool selecionada: modelData === root.ufAtual
                 width: grade.width / grade.columns
-                height: celula.implicitHeight
+                height: conteudoCelula.implicitHeight + Style.space(8)
+                color: selecionada ? Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.14)
+                     : (toque.hovered ? Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.07) : "transparent")
+
                 Row {
-                  id: celula
+                  id: conteudoCelula
+                  anchors.verticalCenter: parent.verticalCenter
+                  x: Style.space(4)
                   spacing: Style.space(6)
+                  Bandeira {
+                    anchors.verticalCenter: parent.verticalCenter
+                    source: root.bandeira(celula.modelData)
+                    altura: Style.space(14)
+                    foreground: root.foreground
+                  }
                   Text {
-                    width: Style.space(16)
+                    anchors.verticalCenter: parent.verticalCenter
                     textFormat: Text.PlainText
-                    text: root.marca(parent.parent.status)
-                    color: parent.parent.cor
+                    text: root.marca(celula.status)
+                    color: celula.cor
                     font.family: root.fontFamily
                     font.pixelSize: Style.font.body
                   }
                   Text {
+                    anchors.verticalCenter: parent.verticalCenter
                     textFormat: Text.PlainText
-                    text: parent.parent.modelData
-                    color: root.foreground
-                    font.family: root.fontFamily
-                    font.pixelSize: Style.font.body
-                    font.bold: parent.parent.modelData === root.ufPrincipal
-                  }
-                  Text {
-                    textFormat: Text.PlainText
-                    text: root.rotuloCurto(parent.parent.info)
-                    color: parent.parent.cor
+                    text: root.rotuloCurto(celula.info)
+                    color: celula.status === "verde" ? root.dim : celula.cor
                     font.family: root.fontFamily
                     font.pixelSize: Style.font.caption
-                    anchors.verticalCenter: parent.verticalCenter
                   }
                 }
+                HoverHandler { id: toque; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: root.verUf(celula.modelData) }
               }
             }
           }
 
-          PanelSeparator { width: parent.width; foreground: root.foreground; visible: root.principal !== null }
+          PanelSeparator { width: parent.width; foreground: root.foreground; visible: root.atual !== null }
           PanelSectionHeader {
-            visible: root.principal !== null
+            visible: root.atual !== null
             text: "CONTINGÊNCIA"
             foreground: root.foreground
             fontFamily: root.fontFamily
           }
           Column {
             width: parent.width
-            visible: root.principal !== null
+            visible: root.atual !== null
             Repeater {
               model: root.dados && root.dados.autorizadores ? ["SVC-AN", "SVC-RS"] : []
               delegate: LinhaStatus {
                 required property var modelData
                 readonly property string resumo: root.dados.autorizadores[modelData] || "--"
-                titulo: modelData + (root.principal && root.principal.contingencia === modelData ? "  (contingência de " + root.ufPrincipal + ")" : "")
                 readonly property string status: root.statusResumo(resumo)
+                titulo: modelData + (root.atual && root.atual.contingencia === modelData ? "  (contingência de " + root.nomes[root.ufAtual] + ")" : "")
+                estado: resumo === "--" ? "Sem dados" : resumo
                 glifo: root.marca(status)
                 cor: root.corStatus(status, root.foreground)
                 foreground: root.foreground
                 dim: root.dim
                 fontFamily: root.fontFamily
-                estado: resumo === "--" ? "Sem dados" : resumo
               }
             }
           }
@@ -475,7 +546,7 @@ Panel {
           Text {
             width: parent.width
             textFormat: Text.PlainText
-            text: "Clique do meio na barra atualiza · direito abre o portal"
+            text: root.vendoOutra ? "Esc volta ao estado principal" : "Clique num estado para ver os serviços dele"
             color: root.dim
             font.family: root.fontFamily
             font.pixelSize: Style.font.caption

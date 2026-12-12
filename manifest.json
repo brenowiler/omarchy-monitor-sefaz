@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "b1n.monitor-sefaz",
   "name": "Monitor SEFAZ",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "author": "b1n",
   "description": "Disponibilidade dos serviços da NF-e por UF, direto do portal da SEFAZ",
   "kinds": [
@@ -22,8 +22,8 @@
       "acompanhados": "SP",
       "intervaloMinutos": 2,
       "notificar": true,
-      "mostrarUf": true,
-      "mostrarTodos": true
+      "mostrarTodos": true,
+      "mostrarBandeira": true
     },
     "schema": [
       {
@@ -60,9 +60,9 @@
         "defaultValue": true
       },
       {
-        "key": "mostrarUf",
+        "key": "mostrarBandeira",
         "type": "boolean",
-        "label": "Mostrar a sigla da UF na barra",
+        "label": "Mostrar a bandeira do estado principal na barra",
         "defaultValue": true
       }
     ]

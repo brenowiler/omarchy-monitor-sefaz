@@ -4,14 +4,16 @@ Plugin para a barra do [Omarchy](https://omarchy.org) 4.x que mostra a
 disponibilidade dos serviços da NF-e, lida do
 [portal da SEFAZ](https://www.nfe.fazenda.gov.br/portal/disponibilidade.aspx).
 
-- **Na barra:** um ícone com a sigla da UF principal, na cor da situação.
-  Normal segue o tema, amarelo indica instabilidade e vermelho indica serviço
-  fora. Passe o mouse para ver o resumo.
+- **Na barra:** a bandeira do estado principal e um ícone na cor da
+  situação. Normal segue o tema, amarelo indica instabilidade e vermelho
+  indica serviço fora. Passe o mouse para ver o resumo.
 - **Ao clicar:** abre um painel com:
   - os serviços do autorizador da sua UF (Autorização, Retorno, Inutilização,
     Protocolo, Status, Cadastro, Evento);
   - as outras UFs que você acompanha;
-  - uma grade com todos os 27 estados;
+  - uma grade com a bandeira e a situação dos 27 estados. Clique num estado
+    para ver os serviços dele; a estrela o torna o estado principal e Esc
+    volta ao principal;
   - a situação das contingências SVC-AN e SVC-RS.
 - **Notificações:** avisa quando a situação de uma UF acompanhada muda.
   Quando algum serviço cai, a notificação é crítica e traz um botão para
@@ -57,7 +59,7 @@ omarchy bar set b1n.monitor-sefaz intervaloMinutos 5
 | `intervaloMinutos` | `2` | De quanto em quanto tempo consulta o portal (1 a 60) |
 | `mostrarTodos` | `true` | Mostra a grade com todos os estados no painel |
 | `notificar` | `true` | Notifica quando a situação de uma UF acompanhada muda |
-| `mostrarUf` | `true` | Mostra a sigla ao lado do ícone na barra |
+| `mostrarBandeira` | `true` | Mostra a bandeira do estado principal na barra |
 
 ## Como a situação é calculada
 
@@ -102,6 +104,8 @@ não desliga.** Ele faz o mesmo que os navegadores:
 | `BarWidget.qml` | Ícone na barra |
 | `Panel.qml` | Painel, agendamento e notificações |
 | `LinhaStatus.qml` | Linha do painel |
+| `Bandeira.qml` | Bandeira de uma UF |
+| `bandeiras/` | Bandeiras dos estados (domínio público; ver `bandeiras/CREDITOS.md`) |
 | `sefaz.py` | Leitor do portal. Só usa a biblioteca padrão e imprime JSON |
 
 Para testar o leitor sozinho:
