@@ -14,6 +14,7 @@ guarda em cache e repete a conexão com a verificação completa.
 
 import argparse
 import hashlib
+import http.cookiejar
 import html.parser
 import json
 import os
@@ -32,6 +33,14 @@ import urllib.request
 URL = ("https://www.nfe.fazenda.gov.br/portal/disponibilidade.aspx"
        "?versao=0.00&tipoConteudo=P2c98tUpxrI=")
 USER_AGENT = "omarchy-monitor-sefaz/1.0"
+# O portal (ASP.NET) grava um cookie e redireciona para a mesma página;
+# sem guardar o cookie a resposta vira um loop de 302.
+CABECALHOS = {
+    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+                  "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8",
+}
 TIMEOUT = 20
 LIMITE_TOTAL = 75
 # URL do emissor para quando o Python não consegue ler a cadeia recebida
@@ -304,11 +313,14 @@ def completar_cadeia(url, cafile):
 
 
 def baixar(url, cafile=None):
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-
     def tentar():
         ctx = _contexto(cafile, _emissores_em_cache())
-        with urllib.request.urlopen(req, timeout=TIMEOUT, context=ctx) as resp:
+        abridor = urllib.request.build_opener(
+            urllib.request.HTTPSHandler(context=ctx),
+            urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),
+        )
+        req = urllib.request.Request(url, headers=CABECALHOS)
+        with abridor.open(req, timeout=TIMEOUT) as resp:
             bruto = resp.read()
             charset = resp.headers.get_content_charset() or "utf-8"
         return bruto.decode(charset, "replace")

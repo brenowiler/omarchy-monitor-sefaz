@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "b1n.monitor-sefaz",
   "name": "Monitor SEFAZ",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "author": "b1n",
   "description": "Disponibilidade dos serviços da NF-e por UF, direto do portal da SEFAZ",
   "kinds": [

@@ -33,7 +33,8 @@ omarchy plugin add https://github.com/brenowiler/omarchy-monitor-sefaz.git --ena
 O widget entra no lado direito da barra. Para mudar de lugar, arraste ou use
 `omarchy bar move b1n.monitor-sefaz --section left`.
 
-Para atualizar: `omarchy plugin update b1n.monitor-sefaz`.
+Para atualizar: `omarchy plugin update b1n.monitor-sefaz --yes` e depois
+`omarchy-restart-shell` para o painel carregar o código novo.
 Para remover: `omarchy plugin remove b1n.monitor-sefaz`.
 
 Requisitos: `python3` e `openssl`. Os dois já vêm no Omarchy, e o plugin não
