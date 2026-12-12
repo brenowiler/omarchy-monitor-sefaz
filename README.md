@@ -8,7 +8,7 @@ estado, lida dos painéis oficiais.
 |---|---|
 | NF-e | [Portal Nacional da NF-e](https://www.nfe.fazenda.gov.br/portal/disponibilidade.aspx), por autorizador |
 | CT-e | [Portal Nacional do CT-e](https://www.cte.fazenda.gov.br/portal/disponibilidade.aspx), por autorizador |
-| NFC-e | [Painel da SVRS](https://dfe-portal.svrs.rs.gov.br/Nfce/Disponibilidade) (RS e estados atendidos pela SVRS) |
+| NFC-e | [Painel da SVRS](https://dfe-portal.svrs.rs.gov.br/Nfce/Disponibilidade) (RS e estados atendidos pela SVRS). AM, GO, MS, MT, PR e SP não têm painel: conexão com o servidor de autorização e aviso de contingência (SP) |
 | MDF-e, BP-e, NF3-e, NFCom, NFAG | Painéis da [SEFAZ Virtual do RS](https://dfe-portal.svrs.rs.gov.br/) |
 | NFS-e | Sem painel público: confere se o [Emissor Nacional](https://www.nfse.gov.br/EmissorNacional) responde |
 
@@ -71,6 +71,7 @@ omarchy bar set b1n.monitor-sefaz intervaloMinutos 5
 | `intervaloMinutos` | `2` | De quanto em quanto tempo consulta os painéis (1 a 60) |
 | `mostrarTodos` | `true` | Mostra a grade com todos os estados no painel |
 | `notificar` | `true` | Notifica quando a situação muda numa UF acompanhada |
+| `verificacaoSemPainel` | `Conexão e aviso` | NFC-e nos estados sem painel: `Conexão e aviso`, `Só conexão`, `Só aviso` ou `Nenhuma` |
 
 ## Quem autoriza cada estado
 
@@ -92,7 +93,18 @@ omarchy bar set b1n.monitor-sefaz intervaloMinutos 5
 
 **NFC-e:**
 - AM, GO, MS, MT, PR e SP autorizam a própria NFC-e e não publicam painel.
-  Esses estados aparecem como "Sem painel".
+  Para eles o plugin faz duas verificações (opção `verificacaoSemPainel`):
+  - **Conexão:** abre uma conexão TLS com o servidor de autorização de
+    produção (endereços da [lista de webservices da SVRS](https://dfe-portal.svrs.rs.gov.br/Nfce/Servicos))
+    e encerra logo depois do aperto de mão, sem enviar nada. Se o servidor
+    responde, mesmo pedindo certificado digital, aparece "Servidor no ar".
+    Se não responde, "Sem resposta". Isso mostra que o servidor está de pé,
+    não que a emissão está funcionando.
+  - **Aviso:** lê o aviso da [página de contingência da SEFAZ-SP](https://portal.fazenda.sp.gov.br/servicos/nfce/Paginas/Conting%C3%AAncia.aspx),
+    mostra o texto no painel e notifica quando ele muda. Se o aviso disser
+    que o ambiente não está apto ou que há contingência, aparece "Aviso de
+    contingência". Os outros estados não têm uma página equivalente.
+  - Com `Nenhuma`, ou se nada puder ser verificado, aparecem como "Sem painel".
 - RS usa o painel "SEFAZ-RS" da SVRS; os demais, o da "SEFAZ Virtual do RS".
 
 **MDF-e, BP-e, NF3-e, NFCom e NFAG:** o painel da SVRS vale para todos os
@@ -111,6 +123,9 @@ verificados.
 | Parcialmente fora | Algum serviço está fora, mas não todos |
 | Fora do ar | Todos os serviços estão fora |
 | Sem dados | O painel não trouxe o autorizador |
+| Servidor no ar | Estado sem painel cujo servidor de autorização respondeu |
+| Sem resposta | Estado sem painel cujo servidor não aceitou conexão |
+| Aviso de contingência | A SEFAZ publicou aviso de contingência ou de indisponibilidade |
 | Sem painel | O estado não publica painel para esse documento |
 
 Se um painel não puder ser lido, só aquele documento mostra o erro; os

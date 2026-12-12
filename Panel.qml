@@ -65,6 +65,11 @@ Panel {
   }
   readonly property bool mostrarTodos: String(setting("mostrarTodos", true)) !== "false"
   readonly property bool notificar: String(setting("notificar", true)) !== "false"
+  // NFC-e nos estados que não publicam painel (AM, GO, MS, MT, PR, SP).
+  readonly property string semPainel: {
+    var v = String(setting("verificacaoSemPainel", "Conexão e aviso"))
+    return v === "Só conexão" ? "conexao" : (v === "Só aviso" ? "aviso" : (v === "Nenhuma" ? "nenhum" : "ambos"))
+  }
 
   // ---- Estado.
   property var dados: null          // última resposta boa (fica visível se uma consulta falhar)
@@ -185,7 +190,8 @@ Panel {
     // repete assim que ela terminar.
     if (consultando) { refazer = true; return }
     // StdioCollector.text é somente leitura: o Process zera a saída sozinho.
-    consulta.command = ["python3", "-I", helperPath, "--documentos", documentos.join(",")]
+    consulta.command = ["python3", "-I", helperPath, "--documentos", documentos.join(","),
+                        "--sem-painel", semPainel]
     consultando = true
     vigia.restart()
     consulta.running = true
@@ -232,6 +238,15 @@ Panel {
         novo[chave] = info.rotulo
         if (notificar && anterior[chave] !== undefined && anterior[chave] !== info.rotulo)
           notificarMudanca(docInfo, info)
+        // Estados sem painel: a SEFAZ trocou o texto do aviso de contingência.
+        if (info.aviso) {
+          novo[chave + "|aviso"] = info.aviso
+          var antes = anterior[chave + "|aviso"]
+          if (notificar && antes !== undefined && antes !== info.aviso)
+            notificarAviso(docInfo, info)
+        } else if (anterior[chave + "|aviso"] !== undefined) {
+          novo[chave + "|aviso"] = anterior[chave + "|aviso"]  // falha de leitura não conta como mudança
+        }
       }
     }
     ultimoStatus = novo
@@ -245,10 +260,18 @@ Panel {
                    "--action", "Abrir portal", "xdg-open", docInfo.portal])
   }
 
+  function notificarAviso(docInfo, info) {
+    Util.execArgv(["omarchy-notification-send", "-g", "󰀦", "-u", "normal",
+                   "--image", caminhoLocal("bandeiras/" + info.uf.toLowerCase() + ".png"),
+                   docInfo.nome + " · SEFAZ-" + info.uf + " mudou o aviso", info.aviso,
+                   "--action", "Abrir aviso", "xdg-open", info.avisoUrl || docInfo.portal])
+  }
+
   // Mudou a lista de UFs ou de documentos: a próxima mudança vale a partir
   // do que já se sabe; documentos novos pedem uma consulta.
   onAcompanhadosChanged: if (dados) verificarMudancas()
   onDocumentosChanged: Qt.callLater(refresh)
+  onSemPainelChanged: Qt.callLater(refresh)
 
   Process {
     id: consulta
@@ -293,7 +316,10 @@ Panel {
   function rotuloCurto(info) {
     if (!info) return "—"
     if (info.rotulo === "Parcialmente fora") return "Parcial"
-    if (info.rotulo === "Fora do ar") return "Fora"
+    if (info.rotulo === "Fora do ar" || info.rotulo === "Sem resposta") return "Fora"
+    if (info.rotulo === "Servidor no ar") return "No ar"
+    if (info.rotulo === "Aviso de contingência") return "Aviso"
+    if (info.rotulo === "Aviso normal") return "Normal"
     return info.rotulo
   }
   function statusServico(estado) {
@@ -526,12 +552,54 @@ Panel {
                 required property var modelData
                 readonly property string status: root.statusServico(modelData.estado)
                 titulo: modelData.nome
-                estado: root.textoServico(modelData.estado)
+                subtitulo: modelData.info || ""
+                estado: modelData.texto || root.textoServico(modelData.estado)
                 glifo: root.marca(status)
                 cor: root.corStatus(status, root.foreground)
                 foreground: root.foreground
                 dim: root.dim
                 fontFamily: root.fontFamily
+              }
+            }
+          }
+
+          // Estados sem painel: texto do aviso publicado pela SEFAZ.
+          PanelSeparator { width: parent.width; foreground: root.foreground; visible: secaoAviso.visible }
+          PanelSectionHeader {
+            visible: secaoAviso.visible
+            text: root.atual ? "AVISO DA SEFAZ-" + root.atual.uf : ""
+            foreground: root.foreground
+            fontFamily: root.fontFamily
+          }
+          Column {
+            id: secaoAviso
+            width: parent.width
+            spacing: Style.space(4)
+            visible: root.atual !== null && (!!root.atual.aviso || !!root.atual.avisoErro)
+            Text {
+              width: parent.width
+              textFormat: Text.PlainText
+              text: root.atual ? (root.atual.aviso || root.atual.avisoErro || "") : ""
+              color: root.atual && root.atual.aviso ? root.foreground : root.dim
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.caption
+              wrapMode: Text.Wrap
+              lineHeight: 1.15
+            }
+            Text {
+              visible: root.atual !== null && !!root.atual.avisoUrl
+              textFormat: Text.PlainText
+              text: "󰏌  Abrir a página do aviso"
+              color: linkAviso.hovered ? root.foreground : root.dim
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.caption
+              font.underline: linkAviso.hovered
+              HoverHandler { id: linkAviso; cursorShape: Qt.PointingHandCursor }
+              TapHandler {
+                onTapped: {
+                  Util.execArgv(["xdg-open", root.atual.avisoUrl])
+                  root.close()
+                }
               }
             }
           }

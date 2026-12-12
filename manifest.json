@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "b1n.monitor-sefaz",
   "name": "Monitor SEFAZ",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "author": "b1n",
   "description": "Disponibilidade dos webservices de NF-e, NFC-e, CT-e, MDF-e, NFS-e, BP-e, NF3-e, NFCom e NFAG por UF",
   "kinds": [
@@ -23,7 +23,8 @@
       "intervaloMinutos": 2,
       "notificar": true,
       "mostrarTodos": true,
-      "documentos": ""
+      "documentos": "",
+      "verificacaoSemPainel": "Conexão e aviso"
     },
     "schema": [
       {
@@ -64,6 +65,19 @@
         "type": "boolean",
         "label": "Mostrar a grade com todos os estados",
         "defaultValue": true
+      },
+      {
+        "key": "verificacaoSemPainel",
+        "type": "enum",
+        "label": "NFC-e nos estados sem painel",
+        "options": [
+          "Conexão e aviso",
+          "Só conexão",
+          "Só aviso",
+          "Nenhuma"
+        ],
+        "defaultValue": "Conexão e aviso",
+        "description": "AM, GO, MS, MT, PR e SP não publicam painel da NFC-e. Testa se o servidor de autorização responde (sem enviar nada) e lê o aviso de contingência da SEFAZ (SP)."
       }
     ]
   }

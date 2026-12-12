@@ -9,6 +9,9 @@ situação de cada documento em cada UF:
 - NFC-e, MDF-e, BP-e, NF3-e, NFCom e NFAG: painéis da SEFAZ Virtual do RS
   (dfe-portal.svrs.rs.gov.br).
 - NFS-e: não há painel; confere se o Emissor Nacional (www.nfse.gov.br) responde.
+- NFC-e de AM, GO, MS, MT, PR e SP (autorizam sozinhos e não publicam painel):
+  confere se o servidor de autorização aceita conexão TLS (sem enviar nada) e,
+  onde a SEFAZ publica, lê o aviso da página de contingência.
 
 Usa só a biblioteca padrão do Python, para rodar no Omarchy sem instalar nada.
 
@@ -26,6 +29,7 @@ import concurrent.futures
 import hashlib
 import http.cookiejar
 import html.parser
+import http.client
 import json
 import os
 import re
@@ -105,6 +109,24 @@ CTE_LINHA_CONTINGENCIA = {"SVC-RS": "SVRS", "SVC-SP": "SVSP"}
 # NFC-e: dfe-portal.svrs.rs.gov.br/Nfce/Servicos lista os autorizadores. Os
 # que não são RS nem SVRS não publicam painel de disponibilidade.
 NFCE_PROPRIOS_SEM_PAINEL = {"AM", "GO", "MS", "MT", "PR", "SP"}
+
+# Para esses estados dá para conferir, no mínimo, se o servidor de
+# autorização da NFC-e (endereços de produção em .../Nfce/Servicos) aceita
+# conexão TLS. Não se manda nenhuma requisição: só o aperto de mão.
+NFCE_SERVIDORES = {
+    "AM": "nfce.sefaz.am.gov.br",
+    "GO": "nfe.sefaz.go.gov.br",
+    "MS": "nfce.sefaz.ms.gov.br",
+    "MT": "nfce.sefaz.mt.gov.br",
+    "PR": "nfce.sefa.pr.gov.br",
+    "SP": "nfce.fazenda.sp.gov.br",
+}
+# Páginas em que a própria SEFAZ publica o aviso de contingência da NFC-e.
+NFCE_AVISOS = {
+    "SP": "https://portal.fazenda.sp.gov.br/servicos/nfce/Paginas/Conting%C3%AAncia.aspx",
+}
+TIMEOUT_CONEXAO = 10
+MODOS_SEM_PAINEL = ("ambos", "conexao", "aviso", "nenhum")
 
 DOCUMENTOS = [
     {"id": "nfe", "nome": "NF-e", "descricao": "Nota Fiscal Eletrônica",
@@ -324,6 +346,218 @@ def ler_svrs(texto_html):
     return grupos, (max(horas) if horas else "")
 
 
+class _Texto(html.parser.HTMLParser):
+    """Texto visível da página, um bloco por linha."""
+    BLOCOS = {"p", "div", "li", "br", "tr", "td", "h1", "h2", "h3", "h4", "h5", "h6",
+              "section", "article", "span", "font", "strong", "b"}
+    IGNORAR = {"script", "style", "noscript", "nav", "header", "footer", "head", "select", "option"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.linhas, self.atual, self.ignorando = [], [], 0
+
+    def _quebra(self):
+        texto = _limpar("".join(self.atual))
+        if texto:
+            self.linhas.append(texto)
+        self.atual = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.IGNORAR:
+            self.ignorando += 1
+        if tag in self.BLOCOS and tag not in ("span", "font", "strong", "b"):
+            self._quebra()
+
+    def handle_endtag(self, tag):
+        if tag in self.IGNORAR and self.ignorando:
+            self.ignorando -= 1
+        if tag in self.BLOCOS and tag not in ("span", "font", "strong", "b"):
+            self._quebra()
+
+    def handle_data(self, data):
+        if not self.ignorando:
+            self.atual.append(data)
+
+    def close(self):
+        super().close()
+        self._quebra()
+
+
+AVISO_CHAVE = re.compile(r"ambiente de autoriza|apto a autorizar|conting[eê]ncia|indisponib|instabilidade", re.I)
+AVISO_NORMAL = re.compile(r"\best[aá] apto a autorizar", re.I)
+AVISO_PROBLEMA = re.compile(r"n[aã]o est[aá] apto|inapto|indispon[ií]vel|instabilidade|"
+                            r"em conting[eê]ncia|conting[eê]ncia (est[aá] )?(ativ|autoriz|liberad)", re.I)
+AVISO_MAX = 600
+
+
+def _sem_email(texto):
+    texto = re.sub(r"\S+@\S+", "", texto)
+    texto = re.sub(r"(e-?mail|endere[cç]o)[^.;:]*indisponibilidade[^.;:]*:?", "", texto, flags=re.I)
+    return _limpar(texto)
+
+
+def ler_aviso(texto_html):
+    """Devolve (texto do aviso, estado) ou (None, None) se não achar aviso."""
+    p = _Texto()
+    p.feed(texto_html)
+    p.close()
+    achados = []
+    for linha in p.linhas:
+        # Itens de menu e títulos curtos ("Contingência") não são o aviso.
+        if len(linha) < 40 or not AVISO_CHAVE.search(linha):
+            continue
+        # A linha com o e-mail para comunicar indisponibilidade é fixa; não é aviso.
+        if len(_sem_email(linha)) < 40:
+            continue
+        if any(linha in a for a in achados):
+            continue
+        achados = [a for a in achados if a not in linha] + [linha]
+    if not achados:
+        return None, None
+    texto = " ".join(achados)
+    if len(texto) > AVISO_MAX:
+        texto = texto[:AVISO_MAX - 1].rstrip() + "…"
+    sem_email = _sem_email(texto)
+    if re.search(r"n[aã]o est[aá] apto|inapto", sem_email, re.I):
+        estado = "instavel"
+    elif AVISO_NORMAL.search(sem_email):
+        estado = "ok"
+    else:
+        estado = "instavel" if AVISO_PROBLEMA.search(sem_email) else "ok"
+    return texto, estado
+
+
+def _socket_via_proxy(host, porta):
+    proxy = os.environ.get("https_proxy") or os.environ.get("HTTPS_PROXY")
+    sem = os.environ.get("no_proxy") or os.environ.get("NO_PROXY") or ""
+    if not proxy or any(host.endswith(d.strip().lstrip(".")) for d in sem.split(",") if d.strip()):
+        return None
+    alvo = urllib.parse.urlsplit(proxy if "://" in proxy else "http://" + proxy)
+    conn = http.client.HTTPConnection(alvo.hostname, alvo.port or 80, timeout=TIMEOUT_CONEXAO)
+    conn.set_tunnel(host, porta)
+    try:
+        conn.connect()
+    except OSError as e:
+        conn.close()
+        raise ProxyRecusou(str(e)) from e
+    return conn.sock
+
+
+class ProxyRecusou(Exception):
+    pass
+
+
+def testar_servidor(host, cafile=None, porta=443):
+    """Abre TCP e faz o aperto de mão TLS com verificação ligada. Não envia dados.
+
+    Devolve (estado, detalhe, ms): ok se o servidor respondeu ao TLS (mesmo
+    que peça certificado de cliente ou use um certificado ICP-Brasil que o
+    sistema não conhece), instavel se aceitou a conexão mas a derrubou, fora
+    se nem aceitou a conexão. estado None quando o proxy local impediu o teste.
+    """
+    inicio = time.time()
+    ms = lambda: int((time.time() - inicio) * 1000)
+    try:
+        sock = _socket_via_proxy(host, porta) or socket.create_connection((host, porta), timeout=TIMEOUT_CONEXAO)
+    except ProxyRecusou as e:
+        return None, "o proxy da rede não deixou testar (%s)" % str(e).split("(")[0].strip(), ms()
+    except socket.gaierror:
+        return "fora", "o nome %s não foi encontrado (DNS)" % host, ms()
+    except (socket.timeout, TimeoutError):
+        return "fora", "sem resposta em %d s" % TIMEOUT_CONEXAO, ms()
+    except ConnectionRefusedError:
+        return "fora", "o servidor recusou a conexão", ms()
+    except OSError as e:
+        return "fora", "sem conexão: %s" % (e.strerror or e), ms()
+    ctx = ssl.create_default_context(cafile=cafile)
+    ctx.options |= getattr(ssl, "OP_LEGACY_SERVER_CONNECT", 0)
+    try:
+        sock.settimeout(TIMEOUT_CONEXAO)
+        with ctx.wrap_socket(sock, server_hostname=host):
+            return "ok", "respondeu em %d ms" % ms(), ms()
+    except ssl.SSLCertVerificationError:
+        # Certificado ICP-Brasil ou cadeia incompleta: o servidor respondeu.
+        return "ok", "respondeu em %d ms (certificado fora das raízes do sistema)" % ms(), ms()
+    except (ssl.SSLEOFError, ssl.SSLZeroReturnError, ConnectionResetError):
+        return "instavel", "aceitou a conexão mas a encerrou no TLS", ms()
+    except (socket.timeout, TimeoutError):
+        return "instavel", "aceitou a conexão mas não completou o TLS em %d s" % TIMEOUT_CONEXAO, ms()
+    except ssl.SSLError as e:
+        # Por exemplo, exige certificado digital do contribuinte: está no ar.
+        motivo = str(e.reason or "")
+        if "HANDSHAKE_FAILURE" in motivo or "CERTIFICATE" in motivo:
+            motivo = "pede certificado digital"
+        return "ok", "respondeu em %d ms%s" % (ms(), " (%s)" % motivo.lower().replace("_", " ") if motivo else ""), ms()
+    except OSError as e:
+        return "instavel", "conexão interrompida: %s" % (e.strerror or e), ms()
+    finally:
+        try:
+            sock.close()
+        except OSError:
+            pass
+
+
+def verificar_sem_painel(uf, modo, cafile, arquivos=None):
+    """Situação de um estado sem painel, a partir da conexão e do aviso."""
+    servicos, detalhes, extra = [], [], {}
+    host = NFCE_SERVIDORES.get(uf)
+    if modo in ("ambos", "conexao") and host:
+        estado, detalhe, ms = testar_servidor(host, cafile)
+        extra["conexao"] = {"servidor": host, "estado": estado or "desconhecido", "detalhe": detalhe, "ms": ms}
+        if estado:
+            servicos.append({"nome": "Servidor de autorização", "estado": estado,
+                             "info": "%s · %s" % (host, detalhe),
+                             "texto": {"ok": "Responde", "instavel": "Instável", "fora": "Sem resposta"}[estado]})
+        detalhes.append("Servidor %s: %s." % (host, detalhe))
+    url = NFCE_AVISOS.get(uf)
+    if modo in ("ambos", "aviso") and url:
+        extra["avisoUrl"] = url
+        try:
+            if arquivos:
+                with open(os.path.join(arquivos, "aviso-%s.html" % uf.lower()), encoding="utf-8", errors="replace") as f:
+                    pagina = f.read()
+            else:
+                pagina = baixar(url, cafile)
+            texto, estado = ler_aviso(pagina)
+        except Exception as e:
+            texto, estado = None, None
+            extra["avisoErro"] = "não foi possível ler o aviso: %s" % (str(e) or e.__class__.__name__)
+        if texto:
+            extra["aviso"] = texto
+            servicos.append({"nome": "Aviso da SEFAZ-%s" % uf, "estado": estado,
+                             "info": "página de contingência",
+                             "texto": "Normal" if estado == "ok" else "Contingência"})
+        elif "avisoErro" not in extra:
+            extra["avisoErro"] = "a página de contingência não trouxe o aviso"
+    if not servicos:
+        resumo = "A SEFAZ-%s autoriza a própria NFC-e e não publica painel de disponibilidade." % uf
+        if detalhes:
+            resumo += " " + " ".join(detalhes)
+        base = {"status": "cinza", "rotulo": "Sem painel", "autorizador": uf, "resumo": resumo,
+                "servicos": [], "ok": 0, "total": 0}
+        base.update(extra)
+        return base
+    base = situacao(servicos, uf)
+    if base["status"] == "verde":
+        base["rotulo"] = "Servidor no ar" if "conexao" in extra else "Aviso normal"
+    elif base["status"] == "vermelho":
+        base["rotulo"] = "Sem resposta"
+    elif base["status"] == "amarelo" and any(s["estado"] == "instavel" and s["nome"].startswith("Aviso") for s in servicos):
+        base["rotulo"] = "Aviso de contingência"
+    partes = ["Sem painel oficial."]
+    if any(x["nome"] == "Servidor de autorização" for x in servicos):
+        partes.append("Testa só a conexão com o servidor, não a emissão.")
+    elif detalhes:
+        partes += detalhes
+    if extra.get("aviso"):
+        partes.append("Aviso da SEFAZ logo abaixo.")
+    elif extra.get("avisoErro"):
+        partes.append(extra["avisoErro"][0].upper() + extra["avisoErro"][1:] + ".")
+    base["resumo"] = " ".join(partes)
+    base.update(extra)
+    return base
+
+
 # ------------------------------------------------------------ situação
 
 def _resumo_linha(servicos):
@@ -387,7 +621,7 @@ def montar_tabela(doc, pagina):
             "autorizadores": {n: _resumo_linha(s) for n, s in tabela.items()}}
 
 
-def montar_svrs(doc, pagina):
+def montar_svrs(doc, pagina, sem_painel=None):
     grupos, hora = ler_svrs(pagina)
     if not grupos:
         raise ValueError("a página veio sem a lista de webservices")
@@ -397,9 +631,7 @@ def montar_svrs(doc, pagina):
         svrs = next((s for t, s in grupos if "virtual" in t.lower()), grupos[-1][1])
         for uf in sorted(ESTADOS):
             if uf in NFCE_PROPRIOS_SEM_PAINEL:
-                ufs[uf] = _uf(uf, {"status": "cinza", "rotulo": "Sem painel", "autorizador": uf,
-                                   "resumo": "A SEFAZ-%s autoriza a própria NFC-e e não publica painel de disponibilidade." % uf,
-                                   "servicos": [], "ok": 0, "total": 0})
+                ufs[uf] = _uf(uf, (sem_painel or {}).get(uf) or verificar_sem_painel(uf, "nenhum", None))
             elif uf == "RS":
                 ufs[uf] = _uf(uf, situacao(rs, "RS"))
             else:
@@ -421,8 +653,15 @@ def montar_acesso(doc, pagina):
     return {"hora": time.strftime("%H:%M"), "ufs": ufs}
 
 
-def consultar(doc, cafile, arquivos):
+def consultar(doc, cafile, arquivos, modo_sem_painel="nenhum"):
     inicio = time.time()
+    # Estados sem painel: conexão e aviso em paralelo com o painel da SVRS.
+    extras = {}
+    if doc["id"] == "nfce" and modo_sem_painel != "nenhum":
+        ex = concurrent.futures.ThreadPoolExecutor(max_workers=len(NFCE_PROPRIOS_SEM_PAINEL))
+        extras = {uf: ex.submit(verificar_sem_painel, uf, modo_sem_painel, cafile, arquivos)
+                  for uf in sorted(NFCE_PROPRIOS_SEM_PAINEL)}
+        ex.shutdown(wait=False)
     try:
         if arquivos:
             caminho = os.path.join(arquivos, doc["id"] + ".html")
@@ -431,7 +670,17 @@ def consultar(doc, cafile, arquivos):
         else:
             pagina = baixar(doc["url"], cafile)
         montar = {"tabela": montar_tabela, "svrs": montar_svrs, "acesso": montar_acesso}[doc["tipo"]]
-        dados = montar(doc, pagina)
+        if extras:
+            prazo = time.time() + TIMEOUT + TIMEOUT_CONEXAO
+            sem_painel = {}
+            for uf, f in extras.items():
+                try:
+                    sem_painel[uf] = f.result(timeout=max(0.1, prazo - time.time()))
+                except Exception:
+                    sem_painel[uf] = None
+            dados = montar(doc, pagina, sem_painel)
+        else:
+            dados = montar(doc, pagina)
         dados["ok"] = True
     except Exception as e:  # um documento com problema não derruba os outros
         erro = str(e) or e.__class__.__name__
@@ -601,6 +850,9 @@ def main(argv=None):
                          + ",".join(d["id"] for d in DOCUMENTOS))
     ap.add_argument("--arquivos", default=None,
                     help="pasta com <id>.html para ler em vez dos portais (testes)")
+    ap.add_argument("--sem-painel", default="ambos", choices=MODOS_SEM_PAINEL,
+                    help="NFC-e nos estados sem painel: testar a conexão com o servidor, "
+                         "ler o aviso de contingência, ambos ou nenhum (padrão: ambos)")
     args = ap.parse_args(argv)
 
     pedidos = {x.strip().lower() for x in args.documentos.split(",") if x.strip()}
@@ -609,7 +861,7 @@ def main(argv=None):
     # Todos em paralelo, com prazo total: quem não responder a tempo sai como
     # erro só daquele documento, e o painel nunca fica esperando à toa.
     ex = concurrent.futures.ThreadPoolExecutor(max_workers=len(docs) or 1)
-    futuros = [ex.submit(consultar, d, args.cafile, args.arquivos) for d in docs]
+    futuros = [ex.submit(consultar, d, args.cafile, args.arquivos, args.sem_painel) for d in docs]
     concurrent.futures.wait(futuros, timeout=LIMITE_TOTAL)
     resultados = []
     for d, f in zip(docs, futuros):
