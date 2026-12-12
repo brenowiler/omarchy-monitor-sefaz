@@ -18,6 +18,7 @@ import html.parser
 import json
 import os
 import re
+import signal
 import socket
 import ssl
 import subprocess
@@ -32,6 +33,7 @@ URL = ("https://www.nfe.fazenda.gov.br/portal/disponibilidade.aspx"
        "?versao=0.00&tipoConteudo=P2c98tUpxrI=")
 USER_AGENT = "omarchy-monitor-sefaz/1.0"
 TIMEOUT = 20
+LIMITE_TOTAL = 75
 # URL do emissor para quando o Python não consegue ler a cadeia recebida
 # (get_unverified_chain só existe a partir do 3.13).
 AIA_FALLBACK = ["http://yr.i.lencr.org/"]
@@ -329,6 +331,13 @@ def main(argv=None):
     ap.add_argument("--cafile", default=None, help="raízes confiáveis (padrão: as do sistema)")
     ap.add_argument("--arquivo", default=None, help="lê o HTML de um arquivo em vez do portal")
     args = ap.parse_args(argv)
+
+    # Limite total da consulta, para o painel nunca ficar esperando à toa.
+    def _estourou(*_):
+        raise TimeoutError("o portal não respondeu em %d s" % LIMITE_TOTAL)
+    if hasattr(signal, "SIGALRM"):
+        signal.signal(signal.SIGALRM, _estourou)
+        signal.alarm(LIMITE_TOTAL)
 
     try:
         if args.arquivo:

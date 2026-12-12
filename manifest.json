@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "b1n.monitor-sefaz",
   "name": "Monitor SEFAZ",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "b1n",
   "description": "Disponibilidade dos serviços da NF-e por UF, direto do portal da SEFAZ",
   "kinds": [
@@ -22,14 +22,49 @@
       "acompanhados": "SP",
       "intervaloMinutos": 2,
       "notificar": true,
-      "mostrarUf": true
+      "mostrarUf": true,
+      "mostrarTodos": true
     },
     "schema": [
-      { "key": "estadoPrincipal", "type": "string", "label": "UF principal (ex.: SP)", "defaultValue": "SP" },
-      { "key": "acompanhados", "type": "string", "label": "UFs acompanhadas, separadas por vírgula (ex.: SP, MG, RJ)", "defaultValue": "SP" },
-      { "key": "intervaloMinutos", "type": "integer", "label": "Intervalo de consulta (minutos)", "min": 1, "max": 60, "step": 1, "defaultValue": 2 },
-      { "key": "notificar", "type": "boolean", "label": "Notificar quando a situação mudar", "defaultValue": true },
-      { "key": "mostrarUf", "type": "boolean", "label": "Mostrar a sigla da UF na barra", "defaultValue": true }
+      {
+        "key": "estadoPrincipal",
+        "type": "string",
+        "label": "UF principal (ex.: SP)",
+        "defaultValue": "SP"
+      },
+      {
+        "key": "acompanhados",
+        "type": "string",
+        "label": "UFs acompanhadas, separadas por vírgula (ex.: SP, MG, RJ)",
+        "defaultValue": "SP"
+      },
+      {
+        "key": "intervaloMinutos",
+        "type": "integer",
+        "label": "Intervalo de consulta (minutos)",
+        "min": 1,
+        "max": 60,
+        "step": 1,
+        "defaultValue": 2
+      },
+      {
+        "key": "notificar",
+        "type": "boolean",
+        "label": "Notificar quando a situação mudar",
+        "defaultValue": true
+      },
+      {
+        "key": "mostrarTodos",
+        "type": "boolean",
+        "label": "Mostrar a grade com todos os estados",
+        "defaultValue": true
+      },
+      {
+        "key": "mostrarUf",
+        "type": "boolean",
+        "label": "Mostrar a sigla da UF na barra",
+        "defaultValue": true
+      }
     ]
   }
 }

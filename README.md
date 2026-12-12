@@ -11,6 +11,7 @@ disponibilidade dos serviços da NF-e, lida do
   - os serviços do autorizador da sua UF (Autorização, Retorno, Inutilização,
     Protocolo, Status, Cadastro, Evento);
   - as outras UFs que você acompanha;
+  - uma grade com todos os 27 estados;
   - a situação das contingências SVC-AN e SVC-RS.
 - **Notificações:** avisa quando a situação de uma UF acompanhada muda.
   Quando algum serviço cai, a notificação é crítica e traz um botão para
@@ -53,6 +54,7 @@ omarchy bar set b1n.monitor-sefaz intervaloMinutos 5
 | `estadoPrincipal` | `SP` | UF mostrada na barra e no topo do painel |
 | `acompanhados` | `SP` | Outras UFs no painel, separadas por vírgula |
 | `intervaloMinutos` | `2` | De quanto em quanto tempo consulta o portal (1 a 60) |
+| `mostrarTodos` | `true` | Mostra a grade com todos os estados no painel |
 | `notificar` | `true` | Notifica quando a situação de uma UF acompanhada muda |
 | `mostrarUf` | `true` | Mostra a sigla ao lado do ícone na barra |
 

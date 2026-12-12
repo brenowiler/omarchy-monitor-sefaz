@@ -37,6 +37,7 @@ Panel {
     var n = parseInt(String(setting("intervaloMinutos", 2)), 10)
     return isFinite(n) ? Math.max(1, Math.min(60, n)) : 2
   }
+  readonly property bool mostrarTodos: String(setting("mostrarTodos", true)) !== "false"
   readonly property bool notificar: String(setting("notificar", true)) !== "false"
 
   // ---- Estado.
@@ -47,7 +48,7 @@ Panel {
   property double agora: Date.now()
 
   readonly property var principal: dados && dados.ufs ? dados.ufs[ufPrincipal] : null
-  readonly property string statusPrincipal: principal ? principal.status : "cinza"
+  readonly property string statusPrincipal: principal ? principal.status : (dados ? "cinza" : "carregando")
 
   // ---- Cores: seguem o tema do Omarchy.
   readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
@@ -68,7 +69,8 @@ Panel {
     if (status === "vermelho") return "󰅙"   // nf-md-close_circle
     if (status === "amarelo") return "󰀦"    // nf-md-alert
     if (status === "verde") return "󰄬"      // nf-md-check
-    return "󰘿"                               // nf-md-help_circle_outline
+    if (status === "carregando") return "󰔟"  // nf-md-timer_sand
+    return "󰘥"                               // nf-md-help_circle_outline
   }
 
   readonly property string idadeTexto: {
@@ -94,10 +96,26 @@ Panel {
   // ---- Consulta.
   function refresh() {
     if (consultando) return
-    consultando = true
-    saida.text = ""
+    // StdioCollector.text é somente leitura: o Process zera a saída sozinho.
     consulta.command = ["python3", "-I", helperPath]
+    consultando = true
+    vigia.restart()
     consulta.running = true
+  }
+
+  // Fecha uma consulta, tenha ela terminado bem, mal ou nem começado.
+  function terminar(exitCode) {
+    if (!consultando) return
+    consultando = false
+    vigia.stop()
+    var out = String(saida.text || "").trim()
+    if (out === "") {
+      var err = String(saidaErro.text || "").trim().split("\n").pop()
+      erro = exitCode < 0 ? "não foi possível executar o python3"
+                          : "o leitor terminou sem resposta" + (err !== "" ? ": " + err : "")
+      return
+    }
+    aplicar(out)
   }
 
   function aplicar(texto) {
@@ -140,9 +158,21 @@ Panel {
     id: consulta
     running: false
     stdout: StdioCollector { id: saida; waitForEnd: true }
-    onExited: function(exitCode) {
+    stderr: StdioCollector { id: saidaErro; waitForEnd: true }
+    onExited: function(exitCode) { root.terminar(exitCode) }
+    // Se o processo nem chegar a rodar, "exited" não vem.
+    onRunningChanged: if (!running) Qt.callLater(function() { root.terminar(-1) })
+  }
+
+  // Limite de segurança: o leitor tem o próprio limite de 75 s.
+  Timer {
+    id: vigia
+    interval: 90 * 1000
+    onTriggered: {
+      if (!root.consultando) return
+      consulta.running = false
       root.consultando = false
-      root.aplicar(String(saida.text || ""))
+      root.erro = "o portal não respondeu em 90 s"
     }
   }
 
@@ -164,6 +194,14 @@ Panel {
   }
 
   // ---- Interface.
+  function rotuloCurto(info) {
+    if (!info) return "—"
+    if (info.rotulo === "Parcialmente fora") return "Parcial"
+    if (info.rotulo === "Fora do ar") return "Fora"
+    if (info.rotulo === "Sem dados") return "Sem dados"
+    return info.rotulo
+  }
+
   function statusServico(estado) {
     return estado === "fora" ? "vermelho" : (estado === "instavel" ? "amarelo" : "verde")
   }
@@ -348,6 +386,61 @@ Panel {
                 dim: root.dim
                 fontFamily: root.fontFamily
                 estado: info ? info.rotulo : "—"
+              }
+            }
+          }
+
+          // Todos os estados, em grade.
+          PanelSeparator { width: parent.width; foreground: root.foreground; visible: root.mostrarTodos && root.dados !== null }
+          PanelSectionHeader {
+            visible: root.mostrarTodos && root.dados !== null
+            text: "TODOS OS ESTADOS"
+            foreground: root.foreground
+            fontFamily: root.fontFamily
+          }
+          Grid {
+            id: grade
+            visible: root.mostrarTodos && root.dados !== null
+            width: parent.width
+            columns: 3
+            rowSpacing: Style.space(4)
+            Repeater {
+              model: root.dados && root.dados.ufs ? root.ufsValidas : []
+              delegate: Item {
+                required property var modelData
+                readonly property var info: root.dados.ufs[modelData] || null
+                readonly property string status: info ? info.status : "cinza"
+                readonly property color cor: root.corStatus(status, root.foreground)
+                width: grade.width / grade.columns
+                height: celula.implicitHeight
+                Row {
+                  id: celula
+                  spacing: Style.space(6)
+                  Text {
+                    width: Style.space(16)
+                    textFormat: Text.PlainText
+                    text: root.marca(parent.parent.status)
+                    color: parent.parent.cor
+                    font.family: root.fontFamily
+                    font.pixelSize: Style.font.body
+                  }
+                  Text {
+                    textFormat: Text.PlainText
+                    text: parent.parent.modelData
+                    color: root.foreground
+                    font.family: root.fontFamily
+                    font.pixelSize: Style.font.body
+                    font.bold: parent.parent.modelData === root.ufPrincipal
+                  }
+                  Text {
+                    textFormat: Text.PlainText
+                    text: root.rotuloCurto(parent.parent.info)
+                    color: parent.parent.cor
+                    font.family: root.fontFamily
+                    font.pixelSize: Style.font.caption
+                    anchors.verticalCenter: parent.verticalCenter
+                  }
+                }
               }
             }
           }
