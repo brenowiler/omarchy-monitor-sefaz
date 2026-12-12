@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "id": "b1n.monitor-sefaz",
+  "name": "Monitor SEFAZ",
+  "version": "1.0.0",
+  "author": "b1n",
+  "description": "Disponibilidade dos serviços da NF-e por UF, direto do portal da SEFAZ",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Monitor SEFAZ",
+    "description": "Semáforo da NF-e na barra, com detalhes por UF",
+    "category": "Info",
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "estadoPrincipal": "SP",
+      "acompanhados": "SP",
+      "intervaloMinutos": 2,
+      "notificar": true,
+      "mostrarUf": true
+    },
+    "schema": [
+      { "key": "estadoPrincipal", "type": "string", "label": "UF principal (ex.: SP)", "defaultValue": "SP" },
+      { "key": "acompanhados", "type": "string", "label": "UFs acompanhadas, separadas por vírgula (ex.: SP, MG, RJ)", "defaultValue": "SP" },
+      { "key": "intervaloMinutos", "type": "integer", "label": "Intervalo de consulta (minutos)", "min": 1, "max": 60, "step": 1, "defaultValue": 2 },
+      { "key": "notificar", "type": "boolean", "label": "Notificar quando a situação mudar", "defaultValue": true },
+      { "key": "mostrarUf", "type": "boolean", "label": "Mostrar a sigla da UF na barra", "defaultValue": true }
+    ]
+  }
+}
