@@ -1,30 +1,40 @@
 # Monitor SEFAZ para Omarchy
 
 Plugin para a barra do [Omarchy](https://omarchy.org) 4.x que mostra a
-disponibilidade dos serviços da NF-e, lida do
-[portal da SEFAZ](https://www.nfe.fazenda.gov.br/portal/disponibilidade.aspx).
+disponibilidade dos webservices dos documentos fiscais eletrônicos, por
+estado, lida dos painéis oficiais.
 
-- **Na barra:** a bandeira do estado principal e um ícone na cor da
-  situação. Normal segue o tema, amarelo indica instabilidade e vermelho
-  indica serviço fora. Passe o mouse para ver o resumo.
+| Documento | Fonte |
+|---|---|
+| NF-e | [Portal Nacional da NF-e](https://www.nfe.fazenda.gov.br/portal/disponibilidade.aspx), por autorizador |
+| CT-e | [Portal Nacional do CT-e](https://www.cte.fazenda.gov.br/portal/disponibilidade.aspx), por autorizador |
+| NFC-e | [Painel da SVRS](https://dfe-portal.svrs.rs.gov.br/Nfce/Disponibilidade) (RS e estados atendidos pela SVRS) |
+| MDF-e, BP-e, NF3-e, NFCom, NFAG | Painéis da [SEFAZ Virtual do RS](https://dfe-portal.svrs.rs.gov.br/) |
+| NFS-e | Sem painel público: confere se o [Emissor Nacional](https://www.nfse.gov.br/EmissorNacional) responde |
+
+- **Na barra:** só a bandeira do estado principal. Quando algum documento
+  desse estado está instável ou fora, aparece um alerta amarelo ou vermelho
+  ao lado. Passe o mouse para ver quais documentos têm problema.
 - **Ao clicar:** abre um painel com:
-  - os serviços do autorizador da sua UF (Autorização, Retorno, Inutilização,
-    Protocolo, Status, Cadastro, Evento);
+  - uma aba por documento. A aba fica em amarelo ou vermelho quando aquele
+    documento tem problema no estado que você está vendo;
+  - os serviços do autorizador do estado no documento aberto;
   - as outras UFs que você acompanha;
-  - uma grade com a bandeira e a situação dos 27 estados. Clique num estado
-    para ver os serviços dele; a estrela o torna o estado principal e Esc
-    volta ao principal;
-  - a situação das contingências SVC-AN e SVC-RS.
-- **Notificações:** avisa quando a situação de uma UF acompanhada muda.
-  Quando algum serviço cai, a notificação é crítica e traz um botão para
-  abrir o portal.
+  - uma grade com a bandeira, o nome e a situação dos 27 estados. Clique
+    num estado para ver os serviços dele. A estrela o torna o estado
+    principal; a seta ou Esc voltam ao principal;
+  - a situação das contingências (NF-e: SVC-AN e SVC-RS; CT-e: SVC-RS e
+    SVC-SP).
+- **Notificações:** avisam quando a situação de um documento muda numa UF
+  acompanhada. Quando algum serviço cai, a notificação é crítica, leva a
+  bandeira do estado e tem um botão para abrir o painel oficial.
 - **Mouse:**
 
   | Clique | Ação |
   |---|---|
   | Esquerdo | Abre o painel |
   | Do meio | Atualiza agora |
-  | Direito | Abre o portal no navegador |
+  | Direito | Abre o painel oficial do documento aberto |
 
 ## Instalação
 
@@ -49,42 +59,66 @@ Em **Setup › Bar**, nas opções do widget, ou pela linha de comando:
 ```bash
 omarchy bar set b1n.monitor-sefaz estadoPrincipal MG
 omarchy bar set b1n.monitor-sefaz acompanhados "SP, RJ, BA"
+omarchy bar set b1n.monitor-sefaz documentos "nfe, nfce, cte, mdfe"
 omarchy bar set b1n.monitor-sefaz intervaloMinutos 5
 ```
 
 | Opção | Padrão | O que faz |
 |---|---|---|
-| `estadoPrincipal` | `SP` | UF mostrada na barra e no topo do painel |
+| `estadoPrincipal` | `SP` | Estado da bandeira na barra e do topo do painel |
 | `acompanhados` | `SP` | Outras UFs no painel, separadas por vírgula |
-| `intervaloMinutos` | `2` | De quanto em quanto tempo consulta o portal (1 a 60) |
+| `documentos` | todos | Documentos monitorados, na ordem das abas: `nfe`, `nfce`, `cte`, `mdfe`, `nfse`, `bpe`, `nf3e`, `nfcom`, `nfag` |
+| `intervaloMinutos` | `2` | De quanto em quanto tempo consulta os painéis (1 a 60) |
 | `mostrarTodos` | `true` | Mostra a grade com todos os estados no painel |
-| `notificar` | `true` | Notifica quando a situação de uma UF acompanhada muda |
-| `mostrarBandeira` | `true` | Mostra a bandeira do estado principal na barra |
+| `notificar` | `true` | Notifica quando a situação muda numa UF acompanhada |
+
+## Quem autoriza cada estado
+
+**NF-e:**
+- Autorizador próprio: AM, BA, GO, MG, MS, MT, PE, PR, RS e SP.
+- SVAN: MA.
+- SVRS: os demais.
+- Contingência: SVC-RS para AM, BA, GO, MA, MS, MT, PE e PR; SVC-AN para os
+  outros.
+
+**CT-e** (conforme a
+[relação de webservices](https://www.cte.fazenda.gov.br/portal/webServices.aspx)):
+- Autorizador próprio: MG, MS, MT, PR, RS e SP.
+- SVSP: AP, PE e RR.
+- SVRS: os demais.
+- Contingência: SVC-RS para quem usa a SVSP, MT, MS e SP; SVC-SP para os
+  outros. O painel nacional não tem linha própria para as SVC; a situação
+  delas é a da SEFAZ virtual que as hospeda (SVRS e SVSP).
+
+**NFC-e:**
+- AM, GO, MS, MT, PR e SP autorizam a própria NFC-e e não publicam painel.
+  Esses estados aparecem como "Sem painel".
+- RS usa o painel "SEFAZ-RS" da SVRS; os demais, o da "SEFAZ Virtual do RS".
+
+**MDF-e, BP-e, NF3-e, NFCom e NFAG:** o painel da SVRS vale para todos os
+estados.
+
+**NFS-e:** não existe painel público. O plugin confere só se o Emissor
+Nacional responde; os sistemas próprios de cada município não são
+verificados.
 
 ## Como a situação é calculada
 
-Cada UF usa um autorizador:
-
-- **Autorizador próprio:** AM, BA, GO, MG, MS, MT, PE, PR, RS e SP.
-- **SVAN:** MA.
-- **SVRS:** as demais UFs.
-
-A contingência é a SVC-RS para AM, BA, GO, MA, MS, MT, PE e PR, e a SVC-AN
-para as outras.
-
-A situação de cada UF sai dos semáforos do seu autorizador:
-
 | Situação | Quando |
 |---|---|
-| Online | Todos os serviços estão verdes |
-| Instável | Algum serviço está amarelo e nenhum está vermelho |
-| Parcialmente fora | Algum serviço está vermelho, mas não todos |
-| Fora do ar | Todos os serviços estão vermelhos |
-| Sem dados | O portal não trouxe a linha do autorizador |
+| Online | Todos os serviços estão normais |
+| Instável | Algum serviço está em alerta e nenhum está fora |
+| Parcialmente fora | Algum serviço está fora, mas não todos |
+| Fora do ar | Todos os serviços estão fora |
+| Sem dados | O painel não trouxe o autorizador |
+| Sem painel | O estado não publica painel para esse documento |
 
-## Certificado do portal
+Se um painel não puder ser lido, só aquele documento mostra o erro; os
+outros continuam funcionando.
 
-O portal da SEFAZ envia o certificado sem a cadeia completa. O intermediário
+## Certificados
+
+O portal da NF-e envia o certificado sem a cadeia completa. O intermediário
 aponta para uma raiz da Let's Encrypt que não está no repositório de CAs do
 sistema. Por isso muitos scripts desligam a verificação de TLS. **Este plugin
 não desliga.** Ele faz o mesmo que os navegadores:
@@ -101,18 +135,20 @@ não desliga.** Ele faz o mesmo que os navegadores:
 | Arquivo | Função |
 |---|---|
 | `manifest.json` | Manifest do plugin (id `b1n.monitor-sefaz`, tipo `bar-widget`) |
-| `BarWidget.qml` | Ícone na barra |
+| `BarWidget.qml` | Bandeira e alerta na barra |
 | `Panel.qml` | Painel, agendamento e notificações |
 | `LinhaStatus.qml` | Linha do painel |
 | `Bandeira.qml` | Bandeira de uma UF |
 | `bandeiras/` | Bandeiras dos estados (domínio público; ver `bandeiras/CREDITOS.md`) |
-| `sefaz.py` | Leitor do portal. Só usa a biblioteca padrão e imprime JSON |
+| `sefaz.py` | Leitor dos painéis. Só usa a biblioteca padrão e imprime JSON |
 
 Para testar o leitor sozinho:
 
 ```bash
-python3 sefaz.py | python3 -m json.tool
+python3 sefaz.py | python3 -m json.tool | less
 ```
+
+Só alguns documentos: `python3 sefaz.py --documentos nfe,cte`.
 
 ## Créditos
 

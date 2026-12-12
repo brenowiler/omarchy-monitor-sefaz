@@ -1,25 +1,34 @@
 #!/usr/bin/env python3
-"""Consulta a disponibilidade dos serviços da NF-e no portal da SEFAZ.
+"""Consulta a disponibilidade dos webservices dos documentos fiscais eletrônicos.
 
-Imprime um JSON no stdout com a situação de cada autorizador e de cada UF.
+Lê os painéis públicos de disponibilidade e imprime um JSON no stdout com a
+situação de cada documento em cada UF:
+
+- NF-e e CT-e: painéis nacionais (www.nfe.fazenda.gov.br e www.cte.fazenda.gov.br),
+  com um semáforo por autorizador e serviço.
+- NFC-e, MDF-e, BP-e, NF3-e, NFCom e NFAG: painéis da SEFAZ Virtual do RS
+  (dfe-portal.svrs.rs.gov.br).
+- NFS-e: não há painel; confere se o Emissor Nacional (www.nfse.gov.br) responde.
+
 Usa só a biblioteca padrão do Python, para rodar no Omarchy sem instalar nada.
 
-TLS: o portal manda o certificado sem a cadeia completa (o intermediário
-aponta para uma raiz que não está no repositório de CAs do sistema). Em vez
-de desligar a verificação, este script faz o que os navegadores fazem:
-baixa o certificado emissor indicado no próprio certificado (AIA), confere
-com `openssl verify` que ele é assinado por uma raiz confiável do sistema,
-guarda em cache e repete a conexão com a verificação completa.
+TLS: o portal da NF-e manda o certificado sem a cadeia completa (o
+intermediário aponta para uma raiz que não está no repositório de CAs do
+sistema). Em vez de desligar a verificação, este script faz o que os
+navegadores fazem: baixa o certificado emissor indicado no próprio
+certificado (AIA), confere com `openssl verify` que ele é assinado por uma
+raiz confiável do sistema, guarda em cache e repete a conexão com a
+verificação completa.
 """
 
 import argparse
+import concurrent.futures
 import hashlib
 import http.cookiejar
 import html.parser
 import json
 import os
 import re
-import signal
 import socket
 import ssl
 import subprocess
@@ -30,11 +39,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-URL = ("https://www.nfe.fazenda.gov.br/portal/disponibilidade.aspx"
-       "?versao=0.00&tipoConteudo=P2c98tUpxrI=")
 USER_AGENT = "omarchy-monitor-sefaz/1.0"
-# O portal (ASP.NET) grava um cookie e redireciona para a mesma página;
-# sem guardar o cookie a resposta vira um loop de 302.
+# O portal da NF-e (ASP.NET) grava um cookie e redireciona para a mesma
+# página; sem guardar o cookie a resposta vira um loop de 302.
 CABECALHOS = {
     "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
                   "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
@@ -59,29 +66,91 @@ ESTADOS = {
     "SC": "Santa Catarina", "SE": "Sergipe", "SP": "São Paulo",
     "TO": "Tocantins",
 }
-AUTORIZADOR_PROPRIO = {"AM", "BA", "GO", "MG", "MS", "MT", "PE", "PR", "RS", "SP"}
-CONTINGENCIA_SVC_RS = {"AM", "BA", "GO", "MA", "MS", "MT", "PE", "PR"}
 
-# Colunas do portal depois do nome do autorizador. "Tempo médio" não tem
-# semáforo e é ignorada por não ter imagem.
-SERVICOS = ["Autorização", "Retorno", "Inutilização", "Protocolo",
-            "Status", "Tempo médio", "Cadastro", "Evento"]
+SVRS = "https://dfe-portal.svrs.rs.gov.br/%s/Disponibilidade"
 
 
-def autorizador(uf):
-    if uf in AUTORIZADOR_PROPRIO:
+# ------------------------------------------------- quem autoriza cada UF
+
+def nfe_autorizador(uf):
+    # Portal nacional da NF-e: autorizadores próprios, SVAN (MA) e SVRS.
+    if uf in {"AM", "BA", "GO", "MG", "MS", "MT", "PE", "PR", "RS", "SP"}:
         return uf
     return "SVAN" if uf == "MA" else "SVRS"
 
 
-def contingencia(uf):
-    return "SVC-RS" if uf in CONTINGENCIA_SVC_RS else "SVC-AN"
+def nfe_contingencia(uf):
+    return "SVC-RS" if uf in {"AM", "BA", "GO", "MA", "MS", "MT", "PE", "PR"} else "SVC-AN"
+
+
+def cte_autorizador(uf):
+    # www.cte.fazenda.gov.br/portal/webServices.aspx: SVSP atende AP, PE e
+    # RR; MG, MS, MT, PR, RS e SP têm ambiente próprio; o resto usa a SVRS.
+    if uf in {"MG", "MS", "MT", "PR", "RS", "SP"}:
+        return uf
+    return "SVSP" if uf in {"AP", "PE", "RR"} else "SVRS"
+
+
+def cte_contingencia(uf):
+    # SVC-RS: quem autoriza na SVSP, MT, MS e SP. SVC-SP: os demais. Cada
+    # SVC roda na estrutura da SEFAZ virtual do mesmo estado, que é a linha
+    # do painel que indica a situação dela.
+    if cte_autorizador(uf) == "SVSP" or uf in {"MT", "MS", "SP"}:
+        return "SVC-RS"
+    return "SVC-SP"
+
+
+CTE_LINHA_CONTINGENCIA = {"SVC-RS": "SVRS", "SVC-SP": "SVSP"}
+
+# NFC-e: dfe-portal.svrs.rs.gov.br/Nfce/Servicos lista os autorizadores. Os
+# que não são RS nem SVRS não publicam painel de disponibilidade.
+NFCE_PROPRIOS_SEM_PAINEL = {"AM", "GO", "MS", "MT", "PR", "SP"}
+
+DOCUMENTOS = [
+    {"id": "nfe", "nome": "NF-e", "descricao": "Nota Fiscal Eletrônica",
+     "tipo": "tabela",
+     "url": "https://www.nfe.fazenda.gov.br/portal/disponibilidade.aspx?versao=0.00&tipoConteudo=P2c98tUpxrI=",
+     "portal": "https://www.nfe.fazenda.gov.br/portal/disponibilidade.aspx"},
+    {"id": "nfce", "nome": "NFC-e", "descricao": "Nota Fiscal de Consumidor Eletrônica",
+     "tipo": "svrs", "url": SVRS % "Nfce", "portal": SVRS % "Nfce"},
+    {"id": "cte", "nome": "CT-e", "descricao": "Conhecimento de Transporte Eletrônico",
+     "tipo": "tabela",
+     "url": "https://www.cte.fazenda.gov.br/portal/disponibilidade.aspx?versao=1.00&tipoConteudo=PpYPDOINsU4=",
+     "portal": "https://www.cte.fazenda.gov.br/portal/disponibilidade.aspx"},
+    {"id": "mdfe", "nome": "MDF-e", "descricao": "Manifesto Eletrônico de Documentos Fiscais",
+     "tipo": "svrs", "url": SVRS % "Mdfe", "portal": SVRS % "Mdfe"},
+    {"id": "nfse", "nome": "NFS-e", "descricao": "Nota Fiscal de Serviço Eletrônica (Emissor Nacional)",
+     "tipo": "acesso", "url": "https://www.nfse.gov.br/EmissorNacional",
+     "portal": "https://www.nfse.gov.br/EmissorNacional"},
+    {"id": "bpe", "nome": "BP-e", "descricao": "Bilhete de Passagem Eletrônico",
+     "tipo": "svrs", "url": SVRS % "Bpe", "portal": SVRS % "Bpe"},
+    {"id": "nf3e", "nome": "NF3-e", "descricao": "Nota Fiscal de Energia Elétrica Eletrônica",
+     "tipo": "svrs", "url": SVRS % "Nf3e", "portal": SVRS % "Nf3e"},
+    {"id": "nfcom", "nome": "NFCom", "descricao": "Nota Fiscal Fatura de Serviço de Comunicação Eletrônica",
+     "tipo": "svrs", "url": SVRS % "Nfcom", "portal": SVRS % "Nfcom"},
+    {"id": "nfag", "nome": "NFAG", "descricao": "Nota Fiscal de Água e Saneamento Eletrônica",
+     "tipo": "svrs", "url": SVRS % "Nfag", "portal": SVRS % "Nfag"},
+]
 
 
 # ---------------------------------------------------------------- HTML
 
+def _limpar(texto):
+    return " ".join((texto or "").split())
+
+
+def _estado_img(info):
+    if "vermelh" in info:
+        return "fora"
+    if "amarel" in info:
+        return "instavel"
+    if "verd" in info:
+        return "ok"
+    return None
+
+
 class _Tabela(html.parser.HTMLParser):
-    """Junta as linhas <tr> como listas de células (texto, imagens)."""
+    """Painéis nacionais (NF-e, CT-e): linhas <tr> com células e imagens."""
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
@@ -93,8 +162,8 @@ class _Tabela(html.parser.HTMLParser):
     def handle_starttag(self, tag, attrs):
         if tag == "tr":
             self._linha = []
-        elif tag == "td" and self._linha is not None:
-            self._celula = {"texto": "", "imgs": []}
+        elif tag in ("td", "th") and self._linha is not None:
+            self._celula = {"tag": tag, "texto": "", "imgs": []}
             self._linha.append(self._celula)
         elif tag == "img" and self._celula is not None:
             a = dict(attrs)
@@ -102,7 +171,7 @@ class _Tabela(html.parser.HTMLParser):
             self._celula["imgs"].append(info.lower())
 
     def handle_endtag(self, tag):
-        if tag == "td":
+        if tag in ("td", "th"):
             self._celula = None
         elif tag == "tr":
             if self._linha:
@@ -116,25 +185,30 @@ class _Tabela(html.parser.HTMLParser):
             self._celula["texto"] += data
 
 
-def _estado_img(info):
-    if "vermelh" in info:
-        return "fora"
-    if "amarel" in info:
-        return "instavel"
-    if "verd" in info:
-        return "ok"
-    return None
+# Nomes do painel da NF-e quando a página vem sem cabeçalho.
+SERVICOS_NFE = ["Autorização", "Retorno Autorização", "Inutilização", "Consulta Protocolo",
+                "Status Serviço", "Tempo Médio", "Consulta Cadastro", "Recepção Evento"]
 
 
-def ler_pagina(texto_html):
+def _nome_coluna(texto):
+    # "Autorização4" -> "Autorização"; "Recepção Sinc" fica como está.
+    return re.sub(r"\s*\d+$", "", _limpar(texto))
+
+
+def ler_tabela(texto_html, padrao=None):
+    """Devolve ({autorizador: [serviços]}, "HH:MM")."""
     p = _Tabela()
     p.feed(texto_html)
     p.close()
+    cabecalho = None
     tabela = {}
     for linha in p.linhas:
+        if all(c["tag"] == "th" for c in linha) and len(linha) > 2:
+            cabecalho = [_nome_coluna(c["texto"]) for c in linha[1:]]
+            continue
         if len(linha) < 2:
             continue
-        nome = " ".join(linha[0]["texto"].split())
+        nome = _limpar(linha[0]["texto"])
         if not nome:
             continue
         servicos = []
@@ -144,14 +218,113 @@ def ler_pagina(texto_html):
             estado = _estado_img(celula["imgs"][0])
             if estado is None:
                 continue
-            nome_servico = SERVICOS[i] if i < len(SERVICOS) else "Serviço %d" % (i + 1)
+            nomes = cabecalho or padrao or []
+            nome_servico = nomes[i] if i < len(nomes) else "Serviço %d" % (i + 1)
             servicos.append({"nome": nome_servico, "estado": estado})
         if servicos:
             tabela[nome] = servicos
-    texto = " ".join(" ".join(p.textos).split())
+    texto = _limpar(" ".join(p.textos))
     achado = re.search(r"Última Verificação:\s*\d{2}/\d{2}/\d{4}\s+(\d{2}:\d{2})", texto)
     return tabela, (achado.group(1) if achado else "")
 
+
+class _PainelSvrs(html.parser.HTMLParser):
+    """Painéis da SVRS: grupos <h4> com linhas (ícone, <b>nome</b>, <small>msg</small>)."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.grupos = []        # [(titulo, [item])]
+        self._em = None         # "h4", "b" ou "small"
+        self._item = None
+
+    def _grupo(self):
+        if not self.grupos:
+            self.grupos.append(["", []])
+        return self.grupos[-1]
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "h4":
+            self.grupos.append(["", []])
+            self._em = "h4"
+        elif tag == "tr":
+            self._item = {"icone": "", "cor": "", "nome": "", "mensagem": ""}
+        elif tag == "i" and self._item is not None and "fa-" in (a.get("class") or ""):
+            self._item["icone"] = a.get("class") or ""
+            self._item["cor"] = (a.get("style") or "").lower()
+        elif tag in ("b", "small") and self._item is not None:
+            self._em = tag
+
+    def handle_endtag(self, tag):
+        if tag in ("h4", "b", "small"):
+            self._em = None
+        elif tag == "tr" and self._item is not None:
+            if self._item["nome"].startswith("WS"):
+                self._grupo()[1].append(self._item)
+            self._item = None
+
+    def handle_data(self, data):
+        if self._em == "h4":
+            self._grupo()[0] += data
+        elif self._em == "b" and self._item is not None:
+            self._item["nome"] += data
+        elif self._em == "small" and self._item is not None:
+            self._item["mensagem"] += data
+
+
+def _estado_svrs(item):
+    icone, cor, msg = item["icone"], item["cor"], item["mensagem"].lower()
+    if any(k in icone for k in ("times", "ban", "close", "remove", "minus")):
+        return "fora"
+    if any(k in icone for k in ("exclamation", "warning")):
+        return "instavel"
+    if any(k in cor for k in ("#a94442", "#d9534f", "red")):
+        return "fora"
+    if any(k in cor for k in ("#8a6d3b", "#f0ad4e", "orange", "yellow")):
+        return "instavel"
+    if "check" in icone and "normal" in msg:
+        return "ok"
+    return "ok" if "normal" in msg else "instavel"
+
+
+# Os painéis da SVRS escrevem a maioria dos nomes sem acento.
+ACENTOS = [("Autorizacao", "Autorização"), ("Situacao", "Situação"), ("Recepcao", "Recepção"),
+           ("Inutilizacao", "Inutilização"), ("Manutencao", "Manutenção"),
+           ("Distribuicao", "Distribuição"), ("Sincrono", "Síncrona"), ("Sincrona", "Síncrona")]
+
+
+def _nome_ws(nome):
+    nome = _limpar(nome)
+    nome = re.sub(r"^WS\s+", "", nome)
+    nome = re.sub(r"\s*\(URL\)", "", nome)
+    nome = re.sub(r"\s*-\s*HMLE$", "", nome)
+    nome = re.sub(r"\s+V\d+$", "", nome)
+    for sem, com in ACENTOS:
+        nome = re.sub(r"\b%s\b" % sem, com, nome)
+    return nome
+
+
+def ler_svrs(texto_html):
+    """Devolve ([(grupo, [serviços])], "HH:MM" da verificação mais recente)."""
+    p = _PainelSvrs()
+    p.feed(texto_html)
+    p.close()
+    grupos, horas = [], []
+    for titulo, itens in p.grupos:
+        if not itens:
+            continue
+        servicos = []
+        for item in itens:
+            servicos.append({"nome": _nome_ws(item["nome"]), "estado": _estado_svrs(item),
+                             "detalhe": _limpar(item["mensagem"])})
+            achado = re.match(r"(\d{2}:\d{2})", _limpar(item["mensagem"]))
+            if achado:
+                horas.append(achado.group(1))
+        grupos.append((_limpar(titulo), servicos))
+    return grupos, (max(horas) if horas else "")
+
+
+# ------------------------------------------------------------ situação
 
 def _resumo_linha(servicos):
     if not servicos:
@@ -164,16 +337,13 @@ def _resumo_linha(servicos):
     return "OK"
 
 
-def situacao_uf(uf, tabela):
-    aut = autorizador(uf)
-    cont = contingencia(uf)
-    servicos = tabela.get(aut, [])
+def situacao(servicos, autorizador):
     fora = [s["nome"] for s in servicos if s["estado"] == "fora"]
     instaveis = [s["nome"] for s in servicos if s["estado"] == "instavel"]
     ok = [s["nome"] for s in servicos if s["estado"] == "ok"]
     total = len(servicos)
     if total == 0:
-        status, rotulo, resumo = "cinza", "Sem dados", "O portal não trouxe a linha do autorizador %s." % aut
+        status, rotulo, resumo = "cinza", "Sem dados", "O painel não trouxe o autorizador %s." % autorizador
     elif len(fora) == total:
         status, rotulo, resumo = "vermelho", "Fora do ar", "Nenhum serviço disponível."
     elif fora:
@@ -183,14 +353,98 @@ def situacao_uf(uf, tabela):
         status, rotulo = "amarelo", "Instável"
         resumo = "%d de %d normais. Alerta: %s" % (len(ok), total, ", ".join(instaveis))
     else:
-        status, rotulo, resumo = "verde", "Online", "Todos os %d serviços normais." % total
-    return {
-        "uf": uf, "nome": ESTADOS[uf], "autorizador": aut,
-        "contingencia": cont, "contingenciaTexto": _resumo_linha(tabela.get(cont, [])),
-        "status": status, "rotulo": rotulo, "resumo": resumo,
-        "servicos": servicos, "ok": len(ok), "total": total,
-    }
+        status, rotulo = "verde", "Online"
+        resumo = "Todos os %d serviços normais." % total if total > 1 else "Serviço normal."
+    return {"status": status, "rotulo": rotulo, "resumo": resumo,
+            "autorizador": autorizador, "servicos": servicos, "ok": len(ok), "total": total}
 
+
+def _uf(uf, base, **extra):
+    d = {"uf": uf, "nome": ESTADOS[uf]}
+    d.update(base)
+    d.update(extra)
+    return d
+
+
+def montar_tabela(doc, pagina):
+    tabela, hora = ler_tabela(pagina, SERVICOS_NFE if doc["id"] == "nfe" else None)
+    if not tabela:
+        raise ValueError("a página veio sem a tabela de disponibilidade")
+    ufs = {}
+    for uf in sorted(ESTADOS):
+        if doc["id"] == "nfe":
+            aut, cont = nfe_autorizador(uf), nfe_contingencia(uf)
+            linha_cont = cont
+        else:
+            aut, cont = cte_autorizador(uf), cte_contingencia(uf)
+            linha_cont = CTE_LINHA_CONTINGENCIA[cont]
+        ufs[uf] = _uf(uf, situacao(tabela.get(aut, []), aut), contingencia=cont,
+                      contingenciaTexto=_resumo_linha(tabela.get(linha_cont, [])))
+    contingencias = ({c: _resumo_linha(tabela.get(c, [])) for c in ("SVC-AN", "SVC-RS")}
+                     if doc["id"] == "nfe" else
+                     {c: _resumo_linha(tabela.get(l, [])) for c, l in CTE_LINHA_CONTINGENCIA.items()})
+    return {"hora": hora, "ufs": ufs, "contingencias": contingencias,
+            "autorizadores": {n: _resumo_linha(s) for n, s in tabela.items()}}
+
+
+def montar_svrs(doc, pagina):
+    grupos, hora = ler_svrs(pagina)
+    if not grupos:
+        raise ValueError("a página veio sem a lista de webservices")
+    ufs = {}
+    if doc["id"] == "nfce":
+        rs = next((s for t, s in grupos if "virtual" not in t.lower()), [])
+        svrs = next((s for t, s in grupos if "virtual" in t.lower()), grupos[-1][1])
+        for uf in sorted(ESTADOS):
+            if uf in NFCE_PROPRIOS_SEM_PAINEL:
+                ufs[uf] = _uf(uf, {"status": "cinza", "rotulo": "Sem painel", "autorizador": uf,
+                                   "resumo": "A SEFAZ-%s autoriza a própria NFC-e e não publica painel de disponibilidade." % uf,
+                                   "servicos": [], "ok": 0, "total": 0})
+            elif uf == "RS":
+                ufs[uf] = _uf(uf, situacao(rs, "RS"))
+            else:
+                ufs[uf] = _uf(uf, situacao(svrs, "SVRS"))
+    else:
+        servicos = [s for _, lista in grupos for s in lista]
+        base = situacao(servicos, "SVRS")
+        for uf in sorted(ESTADOS):
+            ufs[uf] = _uf(uf, base)
+    return {"hora": hora, "ufs": ufs}
+
+
+def montar_acesso(doc, pagina):
+    # Sem painel público: o Emissor Nacional respondeu com uma página válida.
+    servicos = [{"nome": "Emissor Nacional (portal)", "estado": "ok"}]
+    base = situacao(servicos, "Sefin Nacional")
+    base["resumo"] = "O Emissor Nacional respondeu. Os sistemas próprios de cada município não são verificados."
+    ufs = {uf: _uf(uf, base) for uf in sorted(ESTADOS)}
+    return {"hora": time.strftime("%H:%M"), "ufs": ufs}
+
+
+def consultar(doc, cafile, arquivos):
+    inicio = time.time()
+    try:
+        if arquivos:
+            caminho = os.path.join(arquivos, doc["id"] + ".html")
+            with open(caminho, encoding="utf-8", errors="replace") as f:
+                pagina = f.read()
+        else:
+            pagina = baixar(doc["url"], cafile)
+        montar = {"tabela": montar_tabela, "svrs": montar_svrs, "acesso": montar_acesso}[doc["tipo"]]
+        dados = montar(doc, pagina)
+        dados["ok"] = True
+    except Exception as e:  # um documento com problema não derruba os outros
+        erro = str(e) or e.__class__.__name__
+        if doc["tipo"] == "acesso" and isinstance(e, (urllib.error.URLError, OSError, TimeoutError)):
+            base = situacao([{"nome": "Emissor Nacional (portal)", "estado": "fora"}], "Sefin Nacional")
+            base["resumo"] = "O Emissor Nacional não respondeu: " + erro
+            dados = {"ok": True, "hora": time.strftime("%H:%M"),
+                     "ufs": {uf: _uf(uf, base) for uf in sorted(ESTADOS)}}
+        else:
+            dados = {"ok": False, "erro": erro, "ufs": {}}
+    dados.update({"id": doc["id"], "nome": doc["nome"], "descricao": doc["descricao"],
+                  "portal": doc["portal"], "segundos": round(time.time() - inicio, 1)})
+    return dados
 
 # ---------------------------------------------------------------- TLS
 
@@ -331,53 +585,50 @@ def baixar(url, cafile=None):
         if not isinstance(e.reason, ssl.SSLCertVerificationError):
             raise
     if not completar_cadeia(url, cafile):
-        raise RuntimeError("certificado do portal não pôde ser validado")
+        raise RuntimeError("certificado de %s não pôde ser validado" % urllib.parse.urlsplit(url).hostname)
     return tentar()
+
+
 
 
 # ---------------------------------------------------------------- main
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--url", default=URL)
     ap.add_argument("--cafile", default=None, help="raízes confiáveis (padrão: as do sistema)")
-    ap.add_argument("--arquivo", default=None, help="lê o HTML de um arquivo em vez do portal")
+    ap.add_argument("--documentos", default="",
+                    help="ids separados por vírgula (padrão: todos): "
+                         + ",".join(d["id"] for d in DOCUMENTOS))
+    ap.add_argument("--arquivos", default=None,
+                    help="pasta com <id>.html para ler em vez dos portais (testes)")
     args = ap.parse_args(argv)
 
-    # Limite total da consulta, para o painel nunca ficar esperando à toa.
-    def _estourou(*_):
-        raise TimeoutError("o portal não respondeu em %d s" % LIMITE_TOTAL)
-    if hasattr(signal, "SIGALRM"):
-        signal.signal(signal.SIGALRM, _estourou)
-        signal.alarm(LIMITE_TOTAL)
+    pedidos = {x.strip().lower() for x in args.documentos.split(",") if x.strip()}
+    docs = [d for d in DOCUMENTOS if not pedidos or d["id"] in pedidos]
 
-    try:
-        if args.arquivo:
-            with open(args.arquivo, encoding="utf-8", errors="replace") as f:
-                pagina = f.read()
+    # Todos em paralelo, com prazo total: quem não responder a tempo sai como
+    # erro só daquele documento, e o painel nunca fica esperando à toa.
+    ex = concurrent.futures.ThreadPoolExecutor(max_workers=len(docs) or 1)
+    futuros = [ex.submit(consultar, d, args.cafile, args.arquivos) for d in docs]
+    concurrent.futures.wait(futuros, timeout=LIMITE_TOTAL)
+    resultados = []
+    for d, f in zip(docs, futuros):
+        if f.done():
+            resultados.append(f.result())
         else:
-            pagina = baixar(args.url, args.cafile)
-        tabela, hora = ler_pagina(pagina)
-    except Exception as e:  # o painel mostra a mensagem
-        print(json.dumps({"ok": False, "erro": str(e) or e.__class__.__name__,
-                          "consultadoEm": int(time.time())}, ensure_ascii=False))
-        return 1
+            resultados.append({"ok": False, "ufs": {}, "id": d["id"], "nome": d["nome"],
+                               "descricao": d["descricao"], "portal": d["portal"],
+                               "erro": "o portal não respondeu em %d s" % LIMITE_TOTAL})
 
-    if not tabela:
-        print(json.dumps({"ok": False, "erro": "a página do portal veio sem a tabela de disponibilidade",
-                          "consultadoEm": int(time.time())}, ensure_ascii=False))
-        return 1
-
-    saida = {
-        "ok": True,
-        "hora": hora,
-        "consultadoEm": int(time.time()),
-        "autorizadores": {nome: _resumo_linha(s) for nome, s in tabela.items()},
-        "ufs": {uf: situacao_uf(uf, tabela) for uf in sorted(ESTADOS)},
-    }
+    algum = any(r["ok"] for r in resultados)
+    saida = {"ok": algum, "consultadoEm": int(time.time()), "documentos": resultados}
+    if not algum:
+        saida["erro"] = "; ".join("%s: %s" % (r["nome"], r.get("erro", "")) for r in resultados)
     print(json.dumps(saida, ensure_ascii=False))
-    return 0
+    sys.stdout.flush()
+    # Sai sem esperar consultas atrasadas: elas não mudam mais a resposta.
+    os._exit(0 if algum else 1)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()

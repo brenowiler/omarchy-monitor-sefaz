@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "id": "b1n.monitor-sefaz",
   "name": "Monitor SEFAZ",
-  "version": "1.2.0",
+  "version": "2.0.0",
   "author": "b1n",
-  "description": "Disponibilidade dos serviços da NF-e por UF, direto do portal da SEFAZ",
+  "description": "Disponibilidade dos webservices de NF-e, NFC-e, CT-e, MDF-e, NFS-e, BP-e, NF3-e, NFCom e NFAG por UF",
   "kinds": [
     "bar-widget"
   ],
@@ -13,7 +13,7 @@
   },
   "barWidget": {
     "displayName": "Monitor SEFAZ",
-    "description": "Semáforo da NF-e na barra, com detalhes por UF",
+    "description": "Bandeira do estado na barra, com alerta quando algum documento fiscal tem problema",
     "category": "Info",
     "allowMultiple": false,
     "defaultSection": "right",
@@ -23,7 +23,7 @@
       "intervaloMinutos": 2,
       "notificar": true,
       "mostrarTodos": true,
-      "mostrarBandeira": true
+      "documentos": ""
     },
     "schema": [
       {
@@ -37,6 +37,12 @@
         "type": "string",
         "label": "UFs acompanhadas, separadas por vírgula (ex.: SP, MG, RJ)",
         "defaultValue": "SP"
+      },
+      {
+        "key": "documentos",
+        "type": "string",
+        "label": "Documentos monitorados, separados por vírgula (vazio = todos): nfe, nfce, cte, mdfe, nfse, bpe, nf3e, nfcom, nfag",
+        "defaultValue": ""
       },
       {
         "key": "intervaloMinutos",
@@ -57,12 +63,6 @@
         "key": "mostrarTodos",
         "type": "boolean",
         "label": "Mostrar a grade com todos os estados",
-        "defaultValue": true
-      },
-      {
-        "key": "mostrarBandeira",
-        "type": "boolean",
-        "label": "Mostrar a bandeira do estado principal na barra",
         "defaultValue": true
       }
     ]

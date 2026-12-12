@@ -28,7 +28,6 @@ BarWidget {
   function closeForPopoutSwitch() { if (panelLoader.item) panelLoader.item.closeForPopoutSwitch() }
 
   readonly property var painel: panelLoader.item
-  readonly property bool mostrarBandeira: String(root.setting("mostrarBandeira", true)) !== "false"
 
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
@@ -62,10 +61,12 @@ BarWidget {
 
     onPressed: function(b) {
       if (b === Qt.MiddleButton) root.refresh()
-      else if (b === Qt.RightButton) Util.execArgv(["xdg-open", "https://www.nfe.fazenda.gov.br/portal/disponibilidade.aspx"])
+      else if (b === Qt.RightButton && root.painel) root.painel.abrirPortal()
       else if (root.painel) root.painel.toggle()
     }
 
+    // Normal: só a bandeira. Com problema em algum documento da UF
+    // principal, o alerta aparece ao lado, na cor da situação.
     Grid {
       id: conteudo
       anchors.centerIn: parent
@@ -76,16 +77,17 @@ BarWidget {
       verticalItemAlignment: Grid.AlignVCenter
 
       Text {
+        visible: text !== ""
         textFormat: Text.PlainText
-        text: root.painel ? root.painel.marca(root.painel.statusPrincipal) : "󰔟"
-        color: root.painel ? root.painel.barColor : (root.bar ? root.bar.barForeground : Commons.Color.foreground)
+        text: root.painel ? root.painel.alertaBarra : ""
+        color: root.painel ? root.painel.alertaCor : Commons.Color.foreground
         font.family: root.bar ? root.bar.fontFamily : Style.font.family
         font.pixelSize: Style.bar.iconFont
       }
       Bandeira {
-        visible: root.mostrarBandeira && root.painel !== null
         source: root.painel ? root.painel.bandeira(root.painel.ufPrincipal) : ""
         altura: Math.round(Style.bar.iconFont * 0.95)
+        opacity: root.painel && !root.painel.barraApagada ? 1 : 0.45
         foreground: root.bar ? root.bar.barForeground : Commons.Color.foreground
       }
     }
