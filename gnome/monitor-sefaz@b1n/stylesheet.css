@@ -9,7 +9,10 @@
 
 .sefaz-item { padding: 0; spacing: 0; }
 .sefaz-item:hover, .sefaz-item:focus { background-color: transparent; }
-.sefaz-conteudo { width: 458px; padding: 8px 20px 8px 12px; spacing: 8px; }
+/* ritmo: 2 px dentro de listas, 6 px entre blocos, 8 px na borda */
+.sefaz-conteudo { width: 466px; padding: 6px 16px 6px 8px; spacing: 6px; }
+.sefaz-secao-caixa { spacing: 6px; padding-top: 2px; }
+.sefaz-lista { spacing: 0; }
 
 .sefaz-abas, .sefaz-abas-fila { spacing: 4px; }
 .sefaz-aba {
@@ -28,7 +31,7 @@
 }
 .sefaz-glifo-aba { icon-size: 12px; }
 
-.sefaz-cabecalho { spacing: 12px; }
+.sefaz-cabecalho { spacing: 8px; }
 .sefaz-glifo-titulo { icon-size: 16px; }
 .sefaz-titulo { font-weight: bold; font-size: 1.1em; }
 .sefaz-resumo { color: rgba(255, 255, 255, 0.7); }
@@ -39,10 +42,10 @@
 .sefaz-acao:insensitive { color: rgba(255, 255, 255, 0.3); }
 .sefaz-acao-icone { icon-size: 16px; }
 
-.sefaz-separador { height: 1px; background-color: rgba(255, 255, 255, 0.12); margin-top: 2px; }
+.sefaz-separador { height: 1px; background-color: rgba(255, 255, 255, 0.12); }
 .sefaz-secao { font-size: 0.8em; font-weight: bold; color: rgba(255, 255, 255, 0.55); }
 
-.sefaz-linha { spacing: 8px; padding: 3px 4px; }
+.sefaz-linha { spacing: 8px; padding: 2px 4px; }
 .sefaz-glifo { icon-size: 14px; width: 18px; }
 .sefaz-linha-sub { color: rgba(255, 255, 255, 0.5); font-size: 0.85em; }
 .sefaz-linha-estado { padding-left: 8px; }
@@ -52,11 +55,11 @@
 .sefaz-clicavel.selecionada, .sefaz-linha.selecionada { background-color: rgba(255, 255, 255, 0.14); }
 
 .sefaz-grade { spacing: 1px; }
-.sefaz-celula { spacing: 6px; padding: 3px 8px 3px 4px; font-size: 0.85em; }
+.sefaz-celula { spacing: 6px; padding: 2px 6px 2px 4px; font-size: 0.85em; }
 .sefaz-celula-nome.principal { font-weight: bold; }
 .sefaz-glifo-celula { icon-size: 12px; }
 .sefaz-celula-estado { width: 72px; color: rgba(255, 255, 255, 0.5); }
 
 .sefaz-aviso { font-size: 0.85em; }
-.sefaz-link { color: rgba(255, 255, 255, 0.6); font-size: 0.85em; padding: 2px 0; }
+.sefaz-link { color: rgba(255, 255, 255, 0.6); font-size: 0.85em; padding: 2px 0 0 0; }
 .sefaz-link:hover { color: #ffffff; text-decoration: underline; }

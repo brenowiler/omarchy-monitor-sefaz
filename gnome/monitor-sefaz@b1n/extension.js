@@ -34,7 +34,7 @@ const UFS_POR_NOME = UFS.slice().sort((a, b) => NOMES[a].localeCompare(NOMES[b],
 const DOCS = ['nfe', 'nfce', 'cte', 'mdfe', 'nfse', 'bpe', 'nf3e', 'nfcom', 'nfag'];
 const PORTAL_PADRAO = 'https://www.nfe.fazenda.gov.br/portal/disponibilidade.aspx';
 const LIMITE_SEGUNDOS = 90;  // o leitor tem o próprio limite de 75 s
-const LARGURA_UTIL = 458;  // largura interna de .sefaz-conteudo (490 px no total)
+const LARGURA_UTIL = 466;  // largura interna de .sefaz-conteudo (490 px no total)
 
 // Ícones simbólicos do tema (seguem a cor do texto via CSS).
 const ICONES = {
@@ -477,9 +477,16 @@ class Indicador extends PanelMenu.Button {
         return b;
     }
 
+    // Seção: linha divisória + título juntos; devolve a lista (sem folga
+    // entre as linhas) onde a seção põe o conteúdo dela.
     _cabecalhoSecao(texto) {
-        this._conteudo.add_child(new St.Widget({style_class: 'sefaz-separador', x_expand: true}));
-        this._conteudo.add_child(rotulo(texto, 'sefaz-secao'));
+        const secao = caixa(true, {style_class: 'sefaz-secao-caixa', x_expand: true});
+        secao.add_child(new St.Widget({style_class: 'sefaz-separador', x_expand: true}));
+        secao.add_child(rotulo(texto, 'sefaz-secao'));
+        this._conteudo.add_child(secao);
+        const lista = caixa(true, {style_class: 'sefaz-lista', x_expand: true});
+        this._conteudo.add_child(lista);
+        return lista;
     }
 
     _linha({status, titulo, subtitulo, estado, uf, selecionada, aoClicar}) {
@@ -582,7 +589,7 @@ class Indicador extends PanelMenu.Button {
         // Largura fixa para o texto quebrar na medida certa: numa caixa
         // horizontal o GNOME mede a altura pela largura natural (sem quebra).
         const nAcoes = acoes.get_n_children();
-        textos.style = `spacing: 2px; width: ${LARGURA_UTIL - 46 - 2 * 12 - (nAcoes * 28 + (nAcoes - 1) * 4)}px;`;
+        textos.style = `spacing: 2px; width: ${LARGURA_UTIL - 46 - 2 * 8 - (nAcoes * 28 + (nAcoes - 1) * 4)}px;`;
         c.add_child(cab);
 
         if (this._erro && this._dados)
@@ -590,18 +597,18 @@ class Indicador extends PanelMenu.Button {
 
         // Serviços do autorizador.
         if (atual && atual.total > 0) {
-            this._cabecalhoSecao(`SERVIÇOS · ${doc.nome} · AUTORIZADOR ${String(atual.autorizador).toUpperCase()}`);
+            const lista = this._cabecalhoSecao(`SERVIÇOS · ${doc.nome} · AUTORIZADOR ${String(atual.autorizador).toUpperCase()}`);
             for (const s of atual.servicos) {
                 const st = statusServico(s.estado);
-                c.add_child(this._linha({status: st, titulo: s.nome, subtitulo: s.info || '',
+                lista.add_child(this._linha({status: st, titulo: s.nome, subtitulo: s.info || '',
                     estado: s.texto || textoServico(s.estado)}));
             }
         }
 
         // Estados sem painel: aviso publicado pela SEFAZ.
         if (atual && (atual.aviso || atual.avisoErro)) {
-            this._cabecalhoSecao(`AVISO DA SEFAZ-${atual.uf}`);
-            c.add_child(quebrando(rotulo(atual.aviso || atual.avisoErro,
+            const lista = this._cabecalhoSecao(`AVISO DA SEFAZ-${atual.uf}`);
+            lista.add_child(quebrando(rotulo(atual.aviso || atual.avisoErro,
                 atual.aviso ? 'sefaz-aviso' : 'sefaz-legenda')));
             if (atual.avisoUrl) {
                 const link = new St.Button({style_class: 'sefaz-link', label: 'Abrir a página do aviso',
@@ -610,17 +617,17 @@ class Indicador extends PanelMenu.Button {
                     this._abrirUrl(atual.avisoUrl);
                     this.menu.close();
                 });
-                c.add_child(link);
+                lista.add_child(link);
             }
         }
 
         // UFs acompanhadas além da principal.
         const acompanhados = this._acompanhados();
         if (doc?.ok && acompanhados.length > 1) {
-            this._cabecalhoSecao('ACOMPANHADOS');
+            const lista = this._cabecalhoSecao('ACOMPANHADOS');
             for (const uf of acompanhados.slice(1)) {
                 const info = this._info(docAtual, uf);
-                c.add_child(this._linha({status: info ? info.status : 'cinza', titulo: NOMES[uf],
+                lista.add_child(this._linha({status: info ? info.status : 'cinza', titulo: NOMES[uf],
                     subtitulo: info ? info.resumo : '', estado: info ? info.rotulo : '—', uf,
                     selecionada: uf === ufAtual, aoClicar: () => this._verUf(uf)}));
             }
@@ -628,7 +635,7 @@ class Indicador extends PanelMenu.Button {
 
         // Grade com os 27 estados.
         if (this._settings.get_boolean('mostrar-todos') && doc?.ok) {
-            this._cabecalhoSecao(`TODOS OS ESTADOS · ${doc.nome}`);
+            const lista = this._cabecalhoSecao(`TODOS OS ESTADOS · ${doc.nome}`);
             const grade = caixa(true, {style_class: 'sefaz-grade', x_expand: true});
             for (let i = 0; i < UFS_POR_NOME.length; i += 2) {
                 const fila = caixa(false);
@@ -637,15 +644,15 @@ class Indicador extends PanelMenu.Button {
 
                 grade.add_child(fila);
             }
-            c.add_child(grade);
+            lista.add_child(grade);
         }
 
         // Contingências (NF-e e CT-e).
         if (atual && doc?.contingencias) {
-            this._cabecalhoSecao(`CONTINGÊNCIA · ${doc.nome}`);
+            const lista = this._cabecalhoSecao(`CONTINGÊNCIA · ${doc.nome}`);
             for (const nome of Object.keys(doc.contingencias)) {
                 const r = doc.contingencias[nome] || '--';
-                c.add_child(this._linha({status: statusResumo(r),
+                lista.add_child(this._linha({status: statusResumo(r),
                     titulo: nome + (atual.contingencia === nome ? `  (contingência de ${NOMES[ufAtual]})` : ''),
                     estado: r === '--' ? 'Sem dados' : r}));
             }
