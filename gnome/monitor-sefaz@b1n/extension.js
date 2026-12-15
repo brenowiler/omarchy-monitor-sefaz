@@ -33,8 +33,8 @@ const UFS = Object.keys(NOMES).sort();
 const UFS_POR_NOME = UFS.slice().sort((a, b) => NOMES[a].localeCompare(NOMES[b], 'pt-BR'));
 const DOCS = ['nfe', 'nfce', 'cte', 'mdfe', 'nfse', 'bpe', 'nf3e', 'nfcom', 'nfag'];
 const PORTAL_PADRAO = 'https://www.nfe.fazenda.gov.br/portal/disponibilidade.aspx';
-const LIMITE_SEGUNDOS = 90;
-const LARGURA_UTIL = 466;  // .sefaz-conteudo: 490 px menos o padding lateral  // o leitor tem o próprio limite de 75 s
+const LIMITE_SEGUNDOS = 90;  // o leitor tem o próprio limite de 75 s
+const LARGURA_UTIL = 458;  // largura interna de .sefaz-conteudo (490 px no total)
 
 // Ícones simbólicos do tema (seguem a cor do texto via CSS).
 const ICONES = {
@@ -113,6 +113,7 @@ class Indicador extends PanelMenu.Button {
             style_class: 'sefaz-rolagem',
             hscrollbar_policy: St.PolicyType.NEVER,
             vscrollbar_policy: St.PolicyType.AUTOMATIC,
+            overlay_scrollbars: true,  // a barra não rouba largura (cortava a borda direita)
             x_expand: true,
         });
         this._conteudo = caixa(true, {style_class: 'sefaz-conteudo', x_expand: true});
@@ -398,7 +399,9 @@ class Indicador extends PanelMenu.Button {
         return `${this._ext.path}/bandeiras/${String(uf).toLowerCase()}.png`;
     }
 
-    _bandeira(uf, altura, classe = 'sefaz-bandeira') {
+    // vaga: largura fixa reservada para a bandeira (as bandeiras têm
+    // proporções diferentes; sem ela os nomes ao lado não se alinham).
+    _bandeira(uf, altura, classe = 'sefaz-bandeira', vaga = 0) {
         const caminho = this._caminhoBandeira(uf);
         let razao = this._larguras[caminho];
         if (razao === undefined) {
@@ -410,12 +413,16 @@ class Indicador extends PanelMenu.Button {
             this._larguras[caminho] = razao;
         }
         const url = GLib.filename_to_uri(caminho, null);
-        return new St.Widget({
+        const flag = new St.Widget({
             style_class: classe,
             y_align: Clutter.ActorAlign.CENTER,
             style: `background-image: url("${url}"); background-size: cover; ` +
                    `width: ${Math.round(altura * razao)}px; height: ${altura}px;`,
         });
+        if (!vaga) return flag;
+        const caixaVaga = caixa(false, {style: `width: ${vaga}px;`, y_align: Clutter.ActorAlign.CENTER});
+        caixaVaga.add_child(flag);
+        return caixaVaga;
     }
 
     _trocarBandeiraBarra() {
@@ -479,7 +486,7 @@ class Indicador extends PanelMenu.Button {
         const l = caixa(false, {style_class: 'sefaz-linha', x_expand: true});
         if (selecionada) l.add_style_class_name('selecionada');
         l.add_child(this._icone(status));
-        if (uf) l.add_child(this._bandeira(uf, 16));
+        if (uf) l.add_child(this._bandeira(uf, 16, 'sefaz-bandeira', 26));
         const textos = caixa(true, {x_expand: true, y_align: Clutter.ActorAlign.CENTER});
         textos.add_child(rotulo(titulo, 'sefaz-linha-titulo'));
         if (subtitulo) textos.add_child(rotulo(subtitulo, 'sefaz-linha-sub'));
@@ -575,7 +582,7 @@ class Indicador extends PanelMenu.Button {
         // Largura fixa para o texto quebrar na medida certa: numa caixa
         // horizontal o GNOME mede a altura pela largura natural (sem quebra).
         const nAcoes = acoes.get_n_children();
-        textos.width = LARGURA_UTIL - 46 - 2 * 12 - (nAcoes * 28 + (nAcoes - 1) * 4);
+        textos.style = `spacing: 2px; width: ${LARGURA_UTIL - 46 - 2 * 12 - (nAcoes * 28 + (nAcoes - 1) * 4)}px;`;
         c.add_child(cab);
 
         if (this._erro && this._dados)
@@ -624,10 +631,10 @@ class Indicador extends PanelMenu.Button {
             this._cabecalhoSecao(`TODOS OS ESTADOS · ${doc.nome}`);
             const grade = caixa(true, {style_class: 'sefaz-grade', x_expand: true});
             for (let i = 0; i < UFS_POR_NOME.length; i += 2) {
-                const fila = caixa(false, {x_expand: true});
+                const fila = caixa(false);
                 for (const uf of UFS_POR_NOME.slice(i, i + 2))
                     fila.add_child(this._celula(uf, docAtual, ufAtual, ufPrincipal));
-                if (fila.get_n_children() < 2) fila.add_child(new St.Widget({x_expand: true}));
+
                 grade.add_child(fila);
             }
             c.add_child(grade);
@@ -652,13 +659,15 @@ class Indicador extends PanelMenu.Button {
         const info = this._info(docAtual, uf);
         const status = info ? info.status : 'cinza';
         const l = caixa(false, {style_class: 'sefaz-celula', x_expand: true});
-        l.add_child(this._bandeira(uf, 14));
+        l.add_child(this._bandeira(uf, 14, 'sefaz-bandeira', 23));
         l.add_child(rotulo(NOMES[uf], uf === ufPrincipal ? 'sefaz-celula-nome principal' : 'sefaz-celula-nome',
             {x_expand: true}));
         l.add_child(this._icone(status, 'sefaz-glifo-celula'));
         l.add_child(rotulo(rotuloCurto(info), status === 'verde' ? 'sefaz-celula-estado'
             : `sefaz-celula-estado sefaz-${status}`));
-        const b = new St.Button({style_class: 'sefaz-clicavel', child: l, x_expand: true, can_focus: true});
+        // Duas colunas de largura fixa: nomes, ícones e situações alinhados.
+        const b = new St.Button({style_class: 'sefaz-clicavel', child: l, can_focus: true,
+            style: `width: ${Math.floor(LARGURA_UTIL / 2)}px;`});
         if (uf === ufAtual) b.add_style_class_name('selecionada');
         b.connect('clicked', () => this._verUf(uf));
         return b;

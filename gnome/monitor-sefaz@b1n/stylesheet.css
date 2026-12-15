@@ -9,7 +9,7 @@
 
 .sefaz-item { padding: 0; spacing: 0; }
 .sefaz-item:hover, .sefaz-item:focus { background-color: transparent; }
-.sefaz-conteudo { width: 490px; padding: 8px 12px; spacing: 8px; }
+.sefaz-conteudo { width: 458px; padding: 8px 20px 8px 12px; spacing: 8px; }
 
 .sefaz-abas, .sefaz-abas-fila { spacing: 4px; }
 .sefaz-aba {
