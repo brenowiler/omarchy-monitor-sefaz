@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.monitor-sefaz" path="/org/gnome/shell/extensions/monitor-sefaz/">
+    <key name="estado-principal" type="s">
+      <default>'SP'</default>
+      <summary>UF da bandeira na barra e do topo do painel</summary>
+    </key>
+    <key name="acompanhados" type="s">
+      <default>'SP'</default>
+      <summary>UFs acompanhadas, separadas por vírgula</summary>
+    </key>
+    <key name="documentos" type="s">
+      <default>''</default>
+      <summary>Documentos monitorados, separados por vírgula (vazio = todos)</summary>
+    </key>
+    <key name="intervalo-minutos" type="i">
+      <range min="1" max="60"/>
+      <default>2</default>
+      <summary>Intervalo de consulta, em minutos</summary>
+    </key>
+    <key name="notificar" type="b">
+      <default>true</default>
+      <summary>Notificar quando a situação mudar numa UF acompanhada</summary>
+    </key>
+    <key name="mostrar-todos" type="b">
+      <default>true</default>
+      <summary>Mostrar a grade com todos os estados</summary>
+    </key>
+    <key name="verificacao-sem-painel" type="s">
+      <choices>
+        <choice value="ambos"/>
+        <choice value="conexao"/>
+        <choice value="aviso"/>
+        <choice value="nenhum"/>
+      </choices>
+      <default>'ambos'</default>
+      <summary>NFC-e nos estados sem painel (AM, GO, MS, MT, PR e SP)</summary>
+    </key>
+  </schema>
+</schemalist>

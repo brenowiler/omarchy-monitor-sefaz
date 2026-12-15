@@ -1,0 +1,9 @@
+{
+  "uuid": "monitor-sefaz@b1n",
+  "name": "Monitor SEFAZ",
+  "description": "Disponibilidade dos webservices de NF-e, NFC-e, CT-e, MDF-e, NFS-e, BP-e, NF3-e, NFCom e NFAG por estado, lida dos painéis oficiais. Bandeira do estado na barra, com alerta quando algum documento tem problema.",
+  "shell-version": ["46", "47", "48", "49"],
+  "url": "https://github.com/brenowiler/omarchy-monitor-sefaz",
+  "settings-schema": "org.gnome.shell.extensions.monitor-sefaz",
+  "version-name": "2.2.0"
+}

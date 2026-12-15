@@ -1,7 +1,7 @@
-# Monitor SEFAZ para Omarchy
+# Monitor SEFAZ para Omarchy e GNOME
 
-Plugin para a barra do [Omarchy](https://omarchy.org) 4.x que mostra a
-disponibilidade dos webservices dos documentos fiscais eletrônicos, por
+Plugin para a barra do [Omarchy](https://omarchy.org) 4.x e extensão para o
+[GNOME Shell](#gnome) (46 a 49) que mostram a disponibilidade dos webservices dos documentos fiscais eletrônicos, por
 estado, lida dos painéis oficiais.
 
 | Documento | Fonte |
@@ -51,6 +51,54 @@ Para remover: `omarchy plugin remove b1n.monitor-sefaz`.
 
 Requisitos: `python3` e `openssl`. Os dois já vêm no Omarchy, e o plugin não
 precisa de pacote extra.
+
+## GNOME
+
+Extensão do GNOME Shell 46 a 49 (Debian 13, Ubuntu 24.04 e mais novos), com
+o mesmo leitor e o mesmo painel: bandeira na barra, abas por documento,
+serviços, acompanhados, grade com os 27 estados, contingências e
+notificações com botão para o portal. Os cliques são os mesmos da tabela
+acima.
+
+```bash
+git clone https://github.com/brenowiler/omarchy-monitor-sefaz.git ~/monitor-sefaz
+```
+
+```bash
+~/monitor-sefaz/gnome/install.sh
+```
+
+No Wayland o GNOME só carrega uma extensão nova no login: depois da primeira
+instalação, saia e entre de novo. A bandeira aparece no lado direito da barra.
+
+Para atualizar:
+
+```bash
+cd ~/monitor-sefaz && git pull && gnome/install.sh
+```
+
+Para remover: `~/monitor-sefaz/gnome/install.sh --remove`.
+
+As opções ficam no app **Extensões** (engrenagem do Monitor SEFAZ) ou em
+`gnome-extensions prefs monitor-sefaz@b1n`. São as mesmas da
+[tabela de configuração](#configuração); pela linha de comando:
+
+```bash
+gsettings --schemadir ~/.local/share/gnome-shell/extensions/monitor-sefaz@b1n/schemas \
+  set org.gnome.shell.extensions.monitor-sefaz acompanhados "SP, RJ, BA"
+```
+
+| Omarchy | GNOME (gsettings) |
+|---|---|
+| `estadoPrincipal` | `estado-principal` |
+| `acompanhados` | `acompanhados` |
+| `documentos` | `documentos` |
+| `intervaloMinutos` | `intervalo-minutos` |
+| `mostrarTodos` | `mostrar-todos` |
+| `notificar` | `notificar` |
+| `verificacaoSemPainel` | `verificacao-sem-painel`: `ambos`, `conexao`, `aviso` ou `nenhum` |
+
+Requisitos: `python3` e `openssl`, que já vêm no Debian e no Ubuntu.
 
 ## Configuração
 
@@ -156,6 +204,8 @@ não desliga.** Ele faz o mesmo que os navegadores:
 | `Bandeira.qml` | Bandeira de uma UF |
 | `bandeiras/` | Bandeiras dos estados (domínio público; ver `bandeiras/CREDITOS.md`) |
 | `sefaz.py` | Leitor dos painéis. Só usa a biblioteca padrão e imprime JSON |
+| `gnome/monitor-sefaz@b1n/` | Extensão do GNOME Shell (barra, painel, notificações e preferências) |
+| `gnome/install.sh` | Instala, atualiza ou remove a extensão do GNOME |
 
 Para testar o leitor sozinho:
 
@@ -169,5 +219,5 @@ Só alguns documentos: `python3 sefaz.py --documentos nfe,cte`.
 
 A ideia vem do [monitor-sefaz](https://github.com/Dario-Dev-Labs/monitor-sefaz),
 de Dario-Dev-Labs, um monitor de bandeja para Windows. Este plugin é uma
-implementação nova, escrita para o Omarchy, e não copia código do original. O
+implementação nova, escrita para o Omarchy e o GNOME, e não copia código do original. O
 repositório original não declara licença.

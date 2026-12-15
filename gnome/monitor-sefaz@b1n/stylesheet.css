@@ -1,0 +1,62 @@
+/* Monitor SEFAZ: herda fonte e cores do tema do Shell; cantos retos. */
+.sefaz-barra { spacing: 5px; }
+.sefaz-alerta { icon-size: 14px; }
+.sefaz-bandeira, .sefaz-bandeira-grande { border: 1px solid rgba(255, 255, 255, 0.25); }
+
+.sefaz-vermelho { color: #fa6d80; }
+.sefaz-amarelo { color: #ffd330; }
+.sefaz-cinza, .sefaz-carregando { color: rgba(255, 255, 255, 0.45); }
+
+.sefaz-item { padding: 0; spacing: 0; }
+.sefaz-item:hover, .sefaz-item:focus { background-color: transparent; }
+.sefaz-conteudo { width: 490px; padding: 8px 12px; spacing: 8px; }
+
+.sefaz-abas, .sefaz-abas-fila { spacing: 4px; }
+.sefaz-aba {
+  padding: 3px 7px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 0;
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 0.85em;
+}
+.sefaz-aba:hover { background-color: rgba(255, 255, 255, 0.08); }
+.sefaz-aba.escolhida {
+  background-color: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #ffffff;
+  font-weight: bold;
+}
+.sefaz-glifo-aba { icon-size: 12px; }
+
+.sefaz-cabecalho { spacing: 12px; }
+.sefaz-glifo-titulo { icon-size: 16px; }
+.sefaz-titulo { font-weight: bold; font-size: 1.1em; }
+.sefaz-resumo { color: rgba(255, 255, 255, 0.7); }
+.sefaz-legenda, .sefaz-rodape { color: rgba(255, 255, 255, 0.5); font-size: 0.85em; }
+.sefaz-acoes { spacing: 4px; }
+.sefaz-acao { padding: 5px; border-radius: 0; border: 1px solid transparent; }
+.sefaz-acao:hover, .sefaz-acao:focus { background-color: rgba(255, 255, 255, 0.10); border-color: rgba(255, 255, 255, 0.2); }
+.sefaz-acao:insensitive { color: rgba(255, 255, 255, 0.3); }
+.sefaz-acao-icone { icon-size: 16px; }
+
+.sefaz-separador { height: 1px; background-color: rgba(255, 255, 255, 0.12); margin-top: 2px; }
+.sefaz-secao { font-size: 0.8em; font-weight: bold; color: rgba(255, 255, 255, 0.55); }
+
+.sefaz-linha { spacing: 8px; padding: 3px 4px; }
+.sefaz-glifo { icon-size: 14px; width: 18px; }
+.sefaz-linha-sub { color: rgba(255, 255, 255, 0.5); font-size: 0.85em; }
+.sefaz-linha-estado { padding-left: 8px; }
+
+.sefaz-clicavel { border-radius: 0; padding: 0; }
+.sefaz-clicavel:hover, .sefaz-clicavel:focus { background-color: rgba(255, 255, 255, 0.07); }
+.sefaz-clicavel.selecionada, .sefaz-linha.selecionada { background-color: rgba(255, 255, 255, 0.14); }
+
+.sefaz-grade { spacing: 1px; }
+.sefaz-celula { spacing: 6px; padding: 3px 8px 3px 4px; font-size: 0.85em; }
+.sefaz-celula-nome.principal { font-weight: bold; }
+.sefaz-glifo-celula { icon-size: 12px; }
+.sefaz-celula-estado { width: 72px; color: rgba(255, 255, 255, 0.5); }
+
+.sefaz-aviso { font-size: 0.85em; }
+.sefaz-link { color: rgba(255, 255, 255, 0.6); font-size: 0.85em; padding: 2px 0; }
+.sefaz-link:hover { color: #ffffff; text-decoration: underline; }

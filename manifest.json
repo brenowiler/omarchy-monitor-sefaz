@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "b1n.monitor-sefaz",
   "name": "Monitor SEFAZ",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "author": "b1n",
   "description": "Disponibilidade dos webservices de NF-e, NFC-e, CT-e, MDF-e, NFS-e, BP-e, NF3-e, NFCom e NFAG por UF",
   "kinds": [
